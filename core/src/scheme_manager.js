@@ -780,6 +780,164 @@ class SchemeManager {
     }
 
     /**
+     * 扫描方案 mods/ 与 plugins/ 目录，把磁盘上实际存在、但 scheme.yaml 尚未登记的
+     * jar/zip 补写进元数据（算 hash、入资源池、补 pool_path / mod_name 等字段）。
+     *
+     * 背景（V3.9.x）：mod_manager.install() 与 Web 下载弹窗只把 jar 复制进方案目录和
+     * pool，从不回写 scheme.yaml；用户手动往方案目录塞 jar 更是完全绕过元数据。
+     * 结果 meta.resources.mods/plugins 与磁盘长期不一致——瘦身漏归档、Web 展示数量
+     * 不准、sync push 执行端装配缺件。本方法把「磁盘目录」作为事实源补写元数据。
+     *
+     * 设计原则（绝不破坏现有瘦身/补齐引用计数）：
+     *   1. 幂等：磁盘文件已在 meta 且 hash 一致 → 完全不动；重复调用无副作用。
+     *   2. 只增不删（默认）：磁盘新文件补写；磁盘上消失的条目**默认不删**，因为
+     *      瘦身态（in_pool=true）的资源本来就不在方案目录里，删了会误伤。
+     *      只有 opts.pruneMissing=true 时才删除「in_pool=false 且磁盘已无」的条目。
+     *   3. 入池语义与 create() 完全一致：算 hash → 不在池则 _addToPool → 记录
+     *      in_pool / pool_path，与创建方案时写出的结构逐字段对齐。
+     *   4. hash 变化（同名文件被替换）→ 更新 hash、重新入池、递减旧 hash 引用。
+     *
+     * @param {string} name 方案名
+     * @param {object} [opts]
+     * @param {boolean} [opts.pruneMissing=false] 是否删除磁盘上已消失的条目（默认否）
+     * @returns {Promise<{name,added:{mods:number,plugins:number},updated:number,
+     *                    hashChanged:number,removed:number,errors:string[]}>}
+     */
+    async rescanScheme(name, opts = {}) {
+        if (!this._schemeExists(name)) throw new Error(`方案 ${name} 不存在`);
+        const schemePath = this._getSchemePath(name);
+        const meta = this._loadSchemeMeta(name);
+        if (!meta.resources || typeof meta.resources !== 'object') meta.resources = {};
+        if (!Array.isArray(meta.resources.mods)) meta.resources.mods = [];
+        if (!Array.isArray(meta.resources.plugins)) meta.resources.plugins = [];
+
+        const result = {
+            name,
+            added: { mods: 0, plugins: 0 },
+            updated: 0,
+            hashChanged: 0,
+            removed: 0,
+            errors: []
+        };
+
+        // 池内子路径：与 pool 既有布局一致（mods/<loader>/<version>、plugins/<loader>）
+        const subPathFor = (category) => {
+            const loader = String(meta.loader || meta.type || 'vanilla').toLowerCase();
+            if (category === 'mods') return `${loader}/${meta.version || 'unknown'}`;
+            return loader;
+        };
+
+        const scan = async (category) => {
+            const dir = path.join(schemePath, category);
+            if (!fs.existsSync(dir)) return;
+            let files;
+            try {
+                files = fs.readdirSync(dir).filter(f => /\.(jar|zip)$/i.test(f));
+            } catch (e) {
+                result.errors.push(`${category}: 读取目录失败 ${e.message}`);
+                return;
+            }
+
+            const list = meta.resources[category];
+            const byFile = new Map();
+            for (const item of list) {
+                if (item && item.file) byFile.set(path.basename(String(item.file)), item);
+            }
+
+            for (const file of files) {
+                const full = path.join(dir, file);
+                try {
+                    const st = fs.statSync(full);
+                    if (!st.isFile()) continue;
+                } catch (e) { continue; }
+
+                let hash;
+                try {
+                    hash = await this._computeHash(full);
+                } catch (e) {
+                    result.errors.push(`${category}/${file}: 计算 hash 失败 ${e.message}`);
+                    continue;
+                }
+
+                const existing = byFile.get(file);
+                if (existing) {
+                    // 同名文件 hash 变化 → 被替换，更新记录并重新入池
+                    if (existing.hash && existing.hash !== hash) {
+                        const oldHash = existing.hash;
+                        if (!this._isResourceInPool(hash)) {
+                            try {
+                                await this._addToPool(full, category, subPathFor(category), hash, file);
+                            } catch (e) {
+                                result.errors.push(`${category}/${file}: 重新入池失败 ${e.message}`);
+                            }
+                        }
+                        existing.hash = hash;
+                        existing.in_pool = this._isResourceInPool(hash);
+                        existing.pool_path = this._getPoolPathByHash(hash) || null;
+                        if (oldHash && oldHash !== hash) this._decrementRefCount(oldHash);
+                        result.hashChanged++;
+                    }
+                    // 已登记且 hash 一致 → 幂等，不动
+                    continue;
+                }
+
+                // 磁盘新文件 → 入池 + 登记（与 create() 语义逐字段对齐）
+                if (!this._isResourceInPool(hash)) {
+                    try {
+                        await this._addToPool(full, category, subPathFor(category), hash, file);
+                    } catch (e) {
+                        result.errors.push(`${category}/${file}: 入池失败 ${e.message}`);
+                    }
+                }
+                const entry = {
+                    file,
+                    hash,
+                    in_pool: this._isResourceInPool(hash),
+                    pool_path: this._getPoolPathByHash(hash) || null
+                };
+                if (category === 'mods') {
+                    let modName = null;
+                    try { modName = this.modManager._readJarModId(full, 'mods'); } catch (e) { /* 读不到用文件名 */ }
+                    entry.mod_name = modName || file;
+                    entry.version = meta.version || 'unknown';
+                } else {
+                    let extName = null;
+                    try { extName = this.modManager._readJarModId(full, 'plugins'); } catch (e) { /* 读不到用文件名 */ }
+                    entry.extension_name = extName || file;
+                }
+                list.push(entry);
+                byFile.set(file, entry);
+                result.added[category]++;
+            }
+
+            // 可选：删除磁盘上已消失、且确实在方案目录里的条目（in_pool=false）。
+            // 注意：磁盘上「真实存在的文件名集合」= files（本轮 readdir 的结果），
+            // 不能用 byFile——那是 meta 列表本身，永远包含待删条目，会漏删。
+            if (opts.pruneMissing === true) {
+                const onDisk = new Set(files);
+                for (let i = list.length - 1; i >= 0; i--) {
+                    const item = list[i];
+                    if (!item || !item.file) continue;
+                    const base = path.basename(String(item.file));
+                    if (item.in_pool) continue;       // 瘦身态资源本就不在方案目录，跳过
+                    if (onDisk.has(base)) continue;    // 磁盘上还在，保留
+                    if (fs.existsSync(path.join(schemePath, category, base))) continue;
+                    if (item.hash) this._decrementRefCount(item.hash);
+                    list.splice(i, 1);
+                    result.removed++;
+                }
+            }
+        };
+
+        await scan('mods');
+        await scan('plugins');
+
+        meta.updated_at = new Date().toISOString();
+        this._saveSchemeMeta(name, meta);
+        return result;
+    }
+
+    /**
      * 当前激活方案名；无激活方案时返回 null。
      * 每次实时读配置，避免运行中切换方案后拿到过期值。
      * @returns {string|null}

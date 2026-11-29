@@ -1459,6 +1459,20 @@ class ServerManager {
             try {
                 const SchemeManager = require('./scheme_manager');
                 const sm = new SchemeManager();
+                // V3.9.x：启动前自动扫描方案 mods/plugins 目录，把用户手动塞入、
+                // 或 Web 下载后未回写 meta 的 jar 补写进 scheme.yaml。
+                // 幂等且失败不阻断启动（可用 auto_rescan_scheme:false 关闭）。
+                if (this.config.getConfig('auto_rescan_scheme', true) !== false
+                    && typeof sm.rescanScheme === 'function') {
+                    try {
+                        const rr = await sm.rescanScheme(activeScheme);
+                        if (rr && (rr.added.mods || rr.added.plugins)) {
+                            console.log(`🔍 已自动同步方案目录: 新增模组 ${rr.added.mods} 个、插件 ${rr.added.plugins} 个 → scheme.yaml`);
+                        }
+                    } catch (scanErr) {
+                        console.warn(`⚠️ 方案目录自动扫描失败（不影响启动）: ${scanErr.message}`);
+                    }
+                }
                 const meta = sm._loadSchemeMeta(activeScheme);
                 if (meta && meta.state && meta.state !== 'full') {
                     console.log(`🔧 方案 ${activeScheme} 尚未补齐，正在从 pool 复制资源...`);

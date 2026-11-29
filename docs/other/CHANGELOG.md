@@ -128,6 +128,39 @@
 
 ## 未发版修复（2026-11-28，基于 3.9.0-26.4d）
 
+### 新增：方案 mods/plugins 目录自动扫描回写 scheme.yaml
+
+**现象**：`mod_manager.install()` 与 Web 下载弹窗只把 jar 复制进方案目录和 pool，从不回写
+`scheme.yaml`；用户手动往方案目录塞 jar 更是完全绕过元数据。结果 `meta.resources.mods/plugins`
+与磁盘长期不一致——瘦身漏归档、Web 方案详情数量不准、`sync push` 执行端装配缺件。
+
+**修法**：
+- `scheme_manager.js` 新增 `rescanScheme(name, opts)`：以磁盘目录为事实源，扫描 `mods/`、`plugins/`
+  下的 jar/zip，对新增文件算 hash、入资源池、补齐 `file/hash/in_pool/pool_path/mod_name/version`
+  等字段；幂等、同名 hash 变化会更新；默认只增不删（保护瘦身态），`pruneMissing=true` 才删
+  `in_pool=false` 且磁盘已消失的死条目。
+- 三处入口全部接入：
+  - CLI `wow scheme rescan [name] [--prune-missing]`（不指定名字则用当前激活方案）；
+  - Web `POST /api/scheme/:name/rescan`（方案详情弹窗可加「重新扫描目录」按钮）；
+  - 服务器启动前自动扫描（`auto_rescan_scheme:false` 可关闭，失败不阻断启动）。
+
+### 修复：Windows 11/10 仪表盘 CPU/内存/时长恒为 0%
+
+**现象**：Windows 面板仪表盘三张指标卡片一直显示 0%。
+
+**根因**：`readProcessMetrics()` 只读 `/proc/<pid>/stat` 与 `/proc/<pid>/status`，Windows 下
+这两个路径不存在 → 函数 `return null` → `/api/metrics` 回退到 `cpu:'0%' / '0 MB' / '0s'`。
+
+**修法**：新增 `readWindowsProcessMetrics(pid)`，`process.platform === 'win32'` 时转调：
+- 用 PowerShell `Get-Process -Id <pid>`（Win10/11 内置，无需额外依赖）读 CPU 累计秒、
+  `WorkingSet64` 内存、`StartTime` 运行时长；
+- CPU 占用率按双采样 `dCpu / dWall / 核心数 × 100` 计算（仪表盘 5s 轮询天然满足），
+  首次采样先显示 0%；
+- 异常（PowerShell 不可用 / 进程退出 / 超时）一律 `return null`，面板降级为 0 占位不报错。
+
+**测试**：新增 `scheme_rescan.test.js`（8 项）、`windows_metrics.test.js`（7 项，含 vm 真实执行
+双采样计算）；全量 `npm test` 95 文件全绿。
+
 ### 🚨 P0：彻底绞杀多实例监听泄漏（指令双发 / 日志双写 / 心跳连刷）
 
 **现象**：跨进程 `:mc` 视图下输入一条指令（如 `say hi`）被 MC 收到两次、终端回显两遍，

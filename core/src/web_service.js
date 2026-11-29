@@ -2236,6 +2236,31 @@ function startWeb(options = {}) {
     });
 
     /**
+     * POST /api/scheme/:name/rescan
+     * 扫描方案 mods/plugins 目录，把磁盘上新增的 jar 补写进 scheme.yaml。
+     * 前端「方案详情」弹窗的「重新扫描目录」按钮调用。
+     */
+    app.post('/api/scheme/:name/rescan', async (req, res) => {
+        try {
+            const SchemeManager = require('./scheme_manager');
+            const sm = new SchemeManager();
+            const name = String(req.params.name || '').trim();
+            if (!name) return res.status(400).json({ success: false, error: '缺少方案名' });
+            if (!sm._schemeExists(name)) {
+                return res.status(404).json({ success: false, error: `方案「${name}」不存在` });
+            }
+            if (typeof sm.rescanScheme !== 'function') {
+                return res.status(500).json({ success: false, error: '当前版本不支持方案目录扫描' });
+            }
+            const pruneMissing = !!(req.body && req.body.pruneMissing === true);
+            const result = await sm.rescanScheme(name, { pruneMissing });
+            res.json({ success: true, result });
+        } catch (e) {
+            res.status(400).json({ success: false, error: e.message });
+        }
+    });
+
+    /**
      * 获取主题列表
      */
     app.get('/api/themes', (req, res) => {
@@ -3583,6 +3608,11 @@ function pushLogDelta() {
  * @returns {{cpu:string, memory:string, uptime:string}|null}
  */
 function readProcessMetrics(pid) {
+    // Windows 没有 /proc，原实现在这里直接 return null → 仪表盘 CPU/内存/时长恒为 0。
+    // 改走 PowerShell 采样（Win10/11 均内置 Get-Process），双采样算真实 CPU 占用率。
+    if (process.platform === 'win32') {
+        return readWindowsProcessMetrics(pid);
+    }
     try {
         const statPath = `/proc/${pid}/stat`;
         const statusPath = `/proc/${pid}/status`;
@@ -3628,6 +3658,79 @@ function readProcessMetrics(pid) {
 
         return { cpu, memory, uptime };
     } catch (e) {
+        return null;
+    }
+}
+
+/**
+ * Windows 进程指标（CPU / 内存 / 运行时长）。
+ * 数据源：PowerShell Get-Process（Win10/11 内置，无需额外依赖）。
+ *  - CPU：读进程累计 CPU 秒数，两次采样按墙钟差 + 核心数算占用率（仪表盘 5s 轮询一次，天然满足双采样）。
+ *  - 内存：WorkingSet64（工作集字节）。
+ *  - 运行时长：DateTime.Now - StartTime。
+ * 任何异常一律返回 null，由 /api/metrics 回退到 0 占位，绝不让面板报错。
+ * @param {number|string} pid
+ * @returns {{cpu:string, memory:string, uptime:string}|null}
+ */
+const _winCpuSamples = new Map(); // pid -> { cpuSec, at }
+function readWindowsProcessMetrics(pid) {
+    try {
+        const { execFileSync } = require('child_process');
+        const safePid = parseInt(pid, 10);
+        if (!Number.isFinite(safePid) || safePid <= 0) return null;
+
+        // 用 UTF-8 输出，字段用 | 分隔，避免本地化数字格式（Round 后是纯数字）。
+        const psScript = [
+            '$ErrorActionPreference = "Stop";',
+            `$$p = Get-Process -Id ${safePid} -ErrorAction SilentlyContinue;`,
+            'if ($null -eq $$p) { exit 1 }',
+            '$cpuSec = [math]::Round($$p.CPU, 3);',
+            '$memMB = [math]::Round($$p.WorkingSet64 / 1MB, 1);',
+            '$upSec = [math]::Round(((Get-Date) - $$p.StartTime).TotalSeconds, 0);',
+            'Write-Output ("{0}|{1}|{2}" -f $cpuSec, $memMB, $upSec)'
+        ].join(' ');
+
+        const out = execFileSync(
+            'powershell.exe',
+            ['-NoProfile', '-NonInteractive', '-Command', psScript],
+            { encoding: 'utf8', timeout: 6000, windowsHide: true, maxBuffer: 64 * 1024 }
+        );
+
+        const line = String(out).trim().split(/\r?\n/).map(s => s.trim()).filter(Boolean).pop();
+        if (!line) return null;
+        const parts = line.split('|');
+        if (parts.length < 3) return null;
+
+        const cpuSec = parseFloat(parts[0]);
+        const memMB = parseFloat(parts[1]);
+        const upSec = parseFloat(parts[2]);
+        if (!Number.isFinite(cpuSec) || !Number.isFinite(memMB)) return null;
+
+        // CPU 占用率：累计 CPU 秒差 / 墙钟时间差 / 核心数 × 100
+        let cpu = '0%';
+        const now = Date.now();
+        const prev = _winCpuSamples.get(safePid);
+        if (prev && now > prev.at) {
+            const dCpu = cpuSec - prev.cpuSec;
+            const dWall = (now - prev.at) / 1000;
+            const cores = Math.max((os.cpus() || []).length, 1);
+            if (dCpu >= 0 && dWall > 0) {
+                const pct = Math.min((dCpu / dWall / cores) * 100, 100);
+                cpu = pct.toFixed(1) + '%';
+            }
+        }
+        // 保留本次采样供下次调用（条目过多时清理陈旧项）
+        _winCpuSamples.set(safePid, { cpuSec, at: now });
+        if (_winCpuSamples.size > 32) {
+            const cutoff = now - 5 * 60 * 1000;
+            for (const [k, v] of _winCpuSamples) if (v.at < cutoff) _winCpuSamples.delete(k);
+        }
+
+        const memory = memMB.toFixed(1) + ' MB';
+        const uptime = formatDuration(Number.isFinite(upSec) ? upSec : 0);
+        return { cpu, memory, uptime };
+    } catch (e) {
+        // PowerShell 不可用 / 进程已退出 / 超时：一律静默回退
         return null;
     }
 }

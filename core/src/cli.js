@@ -672,6 +672,34 @@ schemeCmd
     });
 
 schemeCmd
+    .command('rescan [name]')
+    .description('扫描方案 mods/plugins 目录，把新增的模组/插件写入 scheme.yaml（自动检测，默认补增不删）')
+    .option('--prune-missing', '同时删除磁盘上已消失且未瘦身的条目（默认关闭，避免误伤瘦身方案）')
+    .action(async (name, options) => {
+        const SchemeManager = load('./scheme_manager');
+        if (!SchemeManager) return;
+        const schemeManager = new SchemeManager();
+        try {
+            const target = name || schemeManager.getActiveScheme();
+            if (!target) {
+                console.error('❌ 未指定方案且当前没有激活方案。用法: scheme rescan <方案名>');
+                return;
+            }
+            console.log(`🔍 扫描方案 ${target} 的 mods/ 与 plugins/ 目录...`);
+            const r = await schemeManager.rescanScheme(target, { pruneMissing: !!options.pruneMissing });
+            console.log(`  新增模组: ${r.added.mods} 个，新增插件: ${r.added.plugins} 个`);
+            if (r.hashChanged) console.log(`  文件被替换(hash变化): ${r.hashChanged} 个`);
+            if (r.removed) console.log(`  移除失效条目: ${r.removed} 个`);
+            if (r.errors && r.errors.length) {
+                for (const e of r.errors) console.warn(`  ⚠️ ${e}`);
+            }
+            console.log(`✅ 方案 ${target} 的元数据已与磁盘目录同步`);
+        } catch (e) {
+            console.error(`❌ 扫描失败: ${e.message}`);
+        }
+    });
+
+schemeCmd
     .command('switch <name>')
     .description('切换到指定方案')
     .action(async (name) => {
