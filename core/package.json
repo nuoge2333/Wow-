@@ -1,6 +1,6 @@
 {
   "name": "wow",
-  "version": "3.9.0-26.4d",
+  "version": "3.9.1-26.4e",
   "description": "Minecraft 服务器管理工具 - 默认优先，可以修改",
   "main": "src/cli.js",
   "bin": {
