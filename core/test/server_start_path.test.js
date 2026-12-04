@@ -32,7 +32,9 @@ function check(title, fn) {
 console.log('\n=== server start 主路径（执行令红线）===\n');
 
 // 截取 start() 方法体，避免命中文件里其它同名注释
-const startIdx = srv.indexOf('    async start(memory = null, extraJvmArgs = \'\') {');
+// V3.9.x：start 签名增加了第三参数 opts（核心恢复钩子），用正则兼容旧/新签名。
+const startSig = srv.search(/    async start\(memory = null, extraJvmArgs = ''[,)]/);
+const startIdx = startSig > 0 ? srv.lastIndexOf('\n', startSig) + 1 : -1;
 const stopIdx = srv.indexOf('    async stop(timeout = 30000) {');
 const startBody = startIdx > 0 && stopIdx > startIdx
     ? srv.slice(startIdx, stopIdx)

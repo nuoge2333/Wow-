@@ -928,9 +928,33 @@ async function maybeJumpToServer(options, kb, status, rl = null) {
         return { handled: false, message };
     };
 
+    // 找不到核心时让用户从磁盘 jar 候选中选择（TUI/Q1 专属交互）。
+    // 此时 kb 已 suspend、stdin 空着，回调用 tui.askLine 读一行选择；
+    // server.js 只在核心恢复成功后才接管 stdin，两者不会冲突。
+    const onNeedPickJar = async (candidates, context) => {
+        console.log('\n⚠️ 无法确定服务器核心，请选择正确的 jar：');
+        candidates.forEach((c, i) => {
+            const tag = c.matchesMeta ? ' (scheme.yaml 记录)' : '';
+            console.log(`   [${i + 1}] ${c.file} (${(c.size / 1024 / 1024).toFixed(1)} MB)${tag}`);
+        });
+        try {
+            const answer = await tui.askLine('输入编号或 jar 路径（回车取消）: ');
+            const a = String(answer || '').trim();
+            if (!a) return null;
+            if (/^\d+$/.test(a)) {
+                const idx = parseInt(a, 10) - 1;
+                if (idx >= 0 && idx < candidates.length) return candidates[idx].file;
+                return null;
+            }
+            return a;
+        } catch (e) {
+            return null;
+        }
+    };
+
     let started = false;
     try {
-        started = await serverManager.start(memory);
+        started = await serverManager.start(memory, '', { onNeedPickJar });
     } catch (e) {
         console.error(`❌ 启动失败: ${e.message}`);
         logger.erro(`启动服务器失败: ${e.message}`);

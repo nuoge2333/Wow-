@@ -2261,6 +2261,62 @@ function startWeb(options = {}) {
     });
 
     /**
+     * GET /api/scheme/:name/jars
+     * 列出方案目录内所有可运行 jar 候选（含 libraries/ 深层）。
+     * 启动找不到核心时，Web 面板用它显示「请选择正确的核心」列表。
+     */
+    app.get('/api/scheme/:name/jars', (req, res) => {
+        try {
+            const SchemeManager = require('./scheme_manager');
+            const sm = new SchemeManager();
+            const name = String(req.params.name || '').trim();
+            if (!name) return res.status(400).json({ success: false, error: '缺少方案名' });
+            if (!sm._schemeExists(name)) {
+                return res.status(404).json({ success: false, error: `方案「${name}」不存在` });
+            }
+            if (typeof sm.scanCoreCandidates !== 'function') {
+                return res.status(500).json({ success: false, error: '当前版本不支持核心扫描' });
+            }
+            const candidates = sm.scanCoreCandidates(name).map(c => ({
+                file: c.file,
+                size: c.size,
+                matchesMeta: c.matchesMeta
+            }));
+            res.json({ success: true, name, candidates });
+        } catch (e) {
+            res.status(400).json({ success: false, error: e.message });
+        }
+    });
+
+    /**
+     * POST /api/scheme/:name/pick-jar
+     * 选定方案核心 jar（相对方案根路径），写入 scheme.yaml 与 wow.yaml。
+     */
+    app.post('/api/scheme/:name/pick-jar', async (req, res) => {
+        try {
+            const SchemeManager = require('./scheme_manager');
+            const sm = new SchemeManager();
+            const name = String(req.params.name || '').trim();
+            const jar = String((req.body && req.body.jar) || '').trim();
+            if (!name) return res.status(400).json({ success: false, error: '缺少方案名' });
+            if (!jar) return res.status(400).json({ success: false, error: '缺少 jar 路径' });
+            if (!sm._schemeExists(name)) {
+                return res.status(404).json({ success: false, error: `方案「${name}」不存在` });
+            }
+            if (typeof sm.recoverCore !== 'function') {
+                return res.status(500).json({ success: false, error: '当前版本不支持核心选定' });
+            }
+            const result = await sm.recoverCore(name, { jar });
+            if (!result.ok) {
+                return res.status(400).json({ success: false, error: result.reason || '选定核心失败', result });
+            }
+            res.json({ success: true, result });
+        } catch (e) {
+            res.status(400).json({ success: false, error: e.message });
+        }
+    });
+
+    /**
      * 获取主题列表
      */
     app.get('/api/themes', (req, res) => {

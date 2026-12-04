@@ -229,11 +229,12 @@ serverCmd
     .description('启动服务器')
     .option('-m, --memory <size>', '内存分配，如 4G')
     .option('--jvm-args <args>', '额外 JVM 参数')
+    .option('--jar <path>', '指定核心 jar（相对方案根目录；找不到核心时也可用 wow scheme pick-jar 预设）')
     .action(async (options) => {
         const ServerManager = load('./server');
         if (!ServerManager) return;
         const server = new ServerManager();
-        await server.start(options.memory, options.jvmArgs);
+        await server.start(options.memory, options.jvmArgs, options.jar ? { preferredJar: options.jar } : {});
     });
 
 serverCmd
@@ -668,6 +669,55 @@ schemeCmd
         for (const s of schemes) {
             const active = s.active ? ' (当前)' : '';
             console.log(`  ${s.active ? '▶' : ' '} ${s.name} - ${s.version} (${s.loader})${active}`);
+        }
+    });
+
+schemeCmd
+    .command('pick-jar <name> <jar>')
+    .description('指定方案的核心 jar（相对方案根目录），写入 scheme.yaml 与 wow.yaml')
+    .action(async (name, jar) => {
+        const SchemeManager = load('./scheme_manager');
+        if (!SchemeManager) return;
+        const schemeManager = new SchemeManager();
+        try {
+            const r = await schemeManager.recoverCore(name, { jar });
+            if (!r.ok) {
+                console.error(`❌ 指定核心失败: ${r.reason || '未知原因'}`);
+                return;
+            }
+            console.log(`✅ 已将方案 ${name} 的核心设为: ${r.jar}`);
+            console.log('   下次 server start 将使用此核心。');
+        } catch (e) {
+            console.error(`❌ 指定核心失败: ${e.message}`);
+        }
+    });
+
+schemeCmd
+    .command('list-jars [name]')
+    .description('列出方案目录内所有可运行的 jar 候选（供选择核心）')
+    .action(async (name) => {
+        const SchemeManager = load('./scheme_manager');
+        if (!SchemeManager) return;
+        const schemeManager = new SchemeManager();
+        try {
+            const target = name || schemeManager.getActiveScheme();
+            if (!target) {
+                console.error('❌ 未指定方案且当前没有激活方案。');
+                return;
+            }
+            const jars = schemeManager.scanCoreCandidates(target);
+            if (!jars.length) {
+                console.log(`方案 ${target} 目录内没有可运行的 jar`);
+                return;
+            }
+            console.log(`方案 ${target} 的核心候选 (${jars.length} 个):`);
+            jars.forEach((c, i) => {
+                const tag = c.matchesMeta ? ' ← scheme.yaml 记录' : '';
+                console.log(`  [${i + 1}] ${c.file} (${(c.size / 1024 / 1024).toFixed(1)} MB)${tag}`);
+            });
+            console.log(`选定: wow scheme pick-jar ${target} <jar路径>`);
+        } catch (e) {
+            console.error(`❌ 列出失败: ${e.message}`);
         }
     });
 

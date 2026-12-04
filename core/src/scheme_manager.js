@@ -938,6 +938,190 @@ class SchemeManager {
     }
 
     /**
+     * 扫描方案目录下所有可运行的 .jar 候选（含 libraries/ 深层，排除安装器/注入器）。
+     * 供「启动找不到核心时让用户挑选」使用。
+     *
+     * @param {string} name 方案名
+     * @param {object} [opts]
+     * @param {number} [opts.maxDepth=8] 递归深度上限
+     * @returns {Array<{file:string, abs:string, size:number, matchesMeta:boolean}>}
+     *          file 为相对方案根目录、用 / 分隔的路径
+     */
+    scanCoreCandidates(name, opts = {}) {
+        if (!this._schemeExists(name)) throw new Error(`方案 ${name} 不存在`);
+        const schemePath = this._getSchemePath(name);
+        const maxDepth = opts.maxDepth || 8;
+        let meta = null;
+        try { meta = this._loadSchemeMeta(name); } catch (e) { /* 没 meta 也能扫 */ }
+        const metaFile = meta && meta.resources && meta.resources.core
+            ? String(meta.resources.core.file || '').replace(/\\/g, '/').replace(/^\.\//, '')
+            : '';
+
+        const out = [];
+        const isBad = (f) => {
+            const lf = f.toLowerCase();
+            return lf.includes('installer') || lf.includes('authlib-injector');
+        };
+        const walk = (dir, rel, depth) => {
+            if (depth > maxDepth) return;
+            let entries;
+            try { entries = fs.readdirSync(dir); } catch (e) { return; }
+            for (const entry of entries) {
+                const abs = path.join(dir, entry);
+                const relPath = rel ? `${rel}/${entry}` : entry;
+                let st;
+                try { st = fs.statSync(abs); } catch (e) { continue; }
+                if (st.isDirectory()) {
+                    // 只递归与服务端运行相关的目录，避免把logs/里偶尔的jar也算进来
+                    const lf = entry.toLowerCase();
+                    if (lf === 'logs' || lf === 'world' || lf === 'world_nether'
+                        || lf === 'world_the_end' || lf === 'mods' || lf === 'plugins'
+                        || lf === 'mods-disabled' || lf === 'crash-reports') continue;
+                    walk(abs, relPath, depth + 1);
+                } else if (st.isFile() && /\.jar$/i.test(entry) && !isBad(entry)) {
+                    out.push({
+                        file: relPath,
+                        abs,
+                        size: st.size,
+                        matchesMeta: !!metaFile && relPath === metaFile
+                    });
+                }
+            }
+        };
+        walk(schemePath, '', 0);
+        // 匹配的排最前，其余按路径排序，保证输出稳定
+        out.sort((a, b) => {
+            if (a.matchesMeta !== b.matchesMeta) return a.matchesMeta ? -1 : 1;
+            return a.file.localeCompare(b.file);
+        });
+        return out;
+    }
+
+    /**
+     * 核心恢复：启动找不到核心时调用。
+     *   - opts.jar：用户选定的 jar（相对方案根路径）→ 采用并写回 meta + wow.yaml；
+     *   - 否则：按 scheme.yaml 记录的核心信息从资源池补齐；
+     *   - 都没有：返回 ok:false，并附上磁盘候选列表供上层让用户选。
+     *
+     * 绝不抛错给调用方（除非方案不存在），失败全部以 {ok:false,reason} 返回。
+     *
+     * @param {string} name 方案名
+     * @param {object} [opts]
+     * @param {string} [opts.jar] 用户选定的 jar 相对路径
+     * @returns {Promise<{ok:boolean, action?:string, jar?:string, reason?:string,
+     *                    candidates?:Array, diagnostics?:string[]}>}
+     */
+    async recoverCore(name, opts = {}) {
+        if (!this._schemeExists(name)) throw new Error(`方案 ${name} 不存在`);
+        const schemePath = this._getSchemePath(name);
+        const meta = this._loadSchemeMeta(name);
+        const diagnostics = [];
+        const coreMeta = (meta.resources && meta.resources.core) || {};
+
+        // 分支 1：用户已指定 jar（来自交互选择 / Web API）
+        if (opts.jar) {
+            const rel = String(opts.jar).replace(/\\/g, '/').replace(/^\.\//, '');
+            const abs = path.join(schemePath, rel.split('/').join(path.sep));
+            if (!fs.existsSync(abs)) {
+                return { ok: false, reason: `选定的核心文件不存在: ${rel}`, diagnostics };
+            }
+            let hash = '';
+            try { hash = this._computeHash(abs); } catch (e) { /* 无 hash 也能用 */ }
+            coreMeta.file = rel;
+            if (hash) coreMeta.hash = hash;
+            coreMeta.in_pool = false;
+            coreMeta.pool_path = null;
+            meta.resources.core = coreMeta;
+            meta.updated_at = new Date().toISOString();
+            this._saveSchemeMeta(name, meta);
+            // 同步 wow.yaml：启动解析优先读 server.jar
+            try { config.setConfig('server.jar', rel); } catch (e) { /* 配置只读环境 */ }
+            try { config.setConfig('server.type', meta.type || meta.loader || ''); } catch (e) { /* 忽略 */ }
+            return { ok: true, action: 'selected', jar: rel, diagnostics };
+        }
+
+        // 分支 2：scheme.yaml 记录的核心实体已在方案目录 → 直接认
+        const recordedRel = String(coreMeta.file || '').replace(/\\/g, '/').replace(/^\.\//, '');
+        if (recordedRel) {
+            const recordedAbs = path.join(schemePath, recordedRel.split('/').join(path.sep));
+            if (fs.existsSync(recordedAbs)) {
+                try { config.setConfig('server.jar', recordedRel); } catch (e) { /* 忽略 */ }
+                return { ok: true, action: 'already-present', jar: recordedRel, diagnostics };
+            }
+        }
+
+        // 分支 3：先递归扫方案目录（含 libraries/ 深层）的 jar 候选。
+        //   resolveServerJar 只扫根目录，深层核心（如新式 Forge 在 libraries/ 里）
+        //   会漏掉，这里递归补齐扫描。
+        //   - 唯一候选：自动采用（少打扰用户）；
+        //   - 多候选：返回候选列表，交给上层让用户选正确的（CLI/TUI 交互 / Web API）；
+        //   - 无候选：进入分支 4 从 pool 补齐。
+        const candidates = this.scanCoreCandidates(name);
+        if (candidates.length === 1 && !opts.requirePick) {
+            const only = candidates[0];
+            let hash = '';
+            try { hash = this._computeHash(only.abs); } catch (e) { /* 无 hash 也能用 */ }
+            coreMeta.file = only.file;
+            if (hash) coreMeta.hash = hash;
+            coreMeta.in_pool = false;
+            coreMeta.pool_path = null;
+            meta.resources.core = coreMeta;
+            meta.updated_at = new Date().toISOString();
+            this._saveSchemeMeta(name, meta);
+            try { config.setConfig('server.jar', only.file); } catch (e) { /* 忽略 */ }
+            try { config.setConfig('server.type', meta.type || meta.loader || ''); } catch (e) { /* 忽略 */ }
+            return { ok: true, action: 'auto-selected-only', jar: only.file, diagnostics };
+        }
+        if (candidates.length > 1) {
+            return {
+                ok: false,
+                reason: `方案目录内找到 ${candidates.length} 个可运行 jar，请让用户选择正确的核心`,
+                candidates,
+                diagnostics
+            };
+        }
+
+        // 分支 4：磁盘确实没有 jar → 按 scheme.yaml 记录从资源池补齐
+        if (coreMeta.hash && this._isResourceInPool(coreMeta.hash)) {
+            const relInPool = this.poolIndex.resources[coreMeta.hash];
+            const poolFull = relInPool ? path.join(this.poolDir, relInPool) : null;
+            if (poolFull && fs.existsSync(poolFull)) {
+                const targetAbs = recordedRel
+                    ? path.join(schemePath, recordedRel.split('/').join(path.sep))
+                    : path.join(schemePath, path.basename(poolFull));
+                try {
+                    fs.ensureDirSync(path.dirname(targetAbs));
+                    fs.copyFileSync(poolFull, targetAbs);
+                    coreMeta.in_pool = false;
+                    this._incrementRefCount(coreMeta.hash);
+                    const rel = path.relative(schemePath, targetAbs).split(path.sep).join('/');
+                    coreMeta.file = rel;
+                    meta.resources.core = coreMeta;
+                    meta.updated_at = new Date().toISOString();
+                    this._saveSchemeMeta(name, meta);
+                    try { config.setConfig('server.jar', rel); } catch (e) { /* 忽略 */ }
+                    return { ok: true, action: 'restored-from-pool', jar: rel, diagnostics };
+                } catch (e) {
+                    diagnostics.push(`从资源池补齐失败: ${e.message}`);
+                }
+            } else {
+                diagnostics.push('scheme.yaml 记录的核心 hash 在资源池中找不到对应文件');
+            }
+        } else if (coreMeta.hash) {
+            diagnostics.push('scheme.yaml 记录了核心 hash，但资源池索引中没有该资源');
+        } else {
+            diagnostics.push('scheme.yaml 未记录核心 hash，无法自动补齐');
+        }
+
+        return {
+            ok: false,
+            reason: '方案目录内没有可运行 jar，且资源池无法补齐核心',
+            candidates: [],
+            diagnostics
+        };
+    }
+
+    /**
      * 当前激活方案名；无激活方案时返回 null。
      * 每次实时读配置，避免运行中切换方案后拿到过期值。
      * @returns {string|null}

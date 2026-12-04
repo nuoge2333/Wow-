@@ -652,7 +652,9 @@ check('兼容模式遇到 EOF 不会死循环重绘（管道输入用完必须�
 });
 
 check('server.start 返回「是否真的拉起了进程」：失败一律 false', () => {
-    const i = srvSrc.indexOf("async start(memory = null, extraJvmArgs = '')");
+    // V3.9.x：start 签名新增第三参数 opts（核心恢复钩子），用正则兼容
+    const m = srvSrc.match(/    async start\(memory = null, extraJvmArgs = ''[,)]/);
+    const i = m ? srvSrc.indexOf(m[0]) : -1;
     assert.ok(i > 0, '未找到 start');
     // 截到下一个方法（_diagnoseCrash 的注释）为止
     const j = srvSrc.indexOf('V3.5.18：异常退出时的本地初级诊断', i);

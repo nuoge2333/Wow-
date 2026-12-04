@@ -128,6 +128,28 @@
 
 ## 未发版修复（2026-11-28，基于 3.9.0-26.4d）
 
+### 新增：启动找不到核心时——扫描 jar 让用户选 / 按 scheme.yaml 自动补齐
+
+**需求**：Server start、TUI Q1、Web 页面启动服务器时，如果找不到核心：
+先扫方案根目录是否有 .jar，让用户选择正确的 jar；磁盘确实没有则按 scheme.yaml 自动补齐。
+
+**修法**：
+- `scheme_manager.js` 新增两个底座方法：
+  - `scanCoreCandidates(name)`：递归扫描方案目录（含 libraries/ 深层）所有可运行 jar，
+    排除 installer/authlib/logs，用 scheme.yaml 记录标记 `matchesMeta` 并排最前；
+  - `recoverCore(name, opts)`：三级恢复——用户选定 jar（写 meta + wow.yaml）→ 记录实体已在 →
+    **唯一候选自动采用 / 多候选返回列表让用户选** → 磁盘无 jar 时从 pool 按 scheme.yaml 补齐。
+- `server.js` 的 `start(memory, extraJvmArgs, opts)` 增加核心恢复钩子（三入口共用一处）：
+  - `opts.preferredJar` 用户预选、`opts.onNeedPickJar` 交互回调、`opts.allowPick` 可关；
+  - `_getServerJar()` 失败时先自动补齐，多候选则回调让用户挑，恢复成功继续启动。
+- 三入口接线：
+  - CLI：`wow server start --jar <path>`、`wow scheme list-jars`、`wow scheme pick-jar`；
+  - TUI Q1：注入 `onNeedPickJar`，用 `tui.askLine` 让用户选编号/路径；
+  - Web：`GET /api/scheme/:name/jars` 列候选、`POST /api/scheme/:name/pick-jar` 选定。
+
+**测试**：新增 `core_recovery.test.js`（9 项）；修正 `server_start_path.test.js` /
+`tui_mode.test.js` 中因 start 签名升级而失配的静态断言（非放水，语义不变）。
+
 ### 新增：方案 mods/plugins 目录自动扫描回写 scheme.yaml
 
 **现象**：`mod_manager.install()` 与 Web 下载弹窗只把 jar 复制进方案目录和 pool，从不回写

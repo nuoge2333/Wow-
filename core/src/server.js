@@ -1441,7 +1441,16 @@ class ServerManager {
     /**
      * 启动服务器
      */
-    async start(memory = null, extraJvmArgs = '') {
+    /**
+     * @param {string} [memory] 内存
+     * @param {string} [extraJvmArgs] 额外 JVM 参数
+     * @param {object} [opts] 启动选项
+     * @param {string} [opts.preferredJar] 用户预先选定的核心（相对方案根），跳过询问
+     * @param {function} [opts.onNeedPickJar] 交互回调：(candidates, context) => Promise<string|null>
+     *        找不到核心且磁盘有多个 jar 时调用，返回用户选中的 jar 相对路径；null/空表示放弃。
+     * @param {boolean} [opts.allowPick=true] 是否允许交互式挑选核心（Web 异步场景可关）
+     */
+    async start(memory = null, extraJvmArgs = '', opts = {}) {
         if (this.isRunning()) {
             console.log('服务器已在运行中');
             logger.info('启动服务器：服务器已在运行中');
@@ -1517,18 +1526,74 @@ class ServerManager {
             const activeScheme = this.config.getConfig('server.scheme', null);
             // V3.5.13：兜底——正常流程已在补齐检查前拦下「方案目录不存在」，此处仅在异常路径下复用同一诊断。
             if (activeScheme && this._reportMissingSchemeDir(activeScheme)) return false;
-            console.error('未找到服务器核心（.jar）');
+
+            // ── V3.9.x：核心找不到时的三级恢复 ──
+            //  1) 用户预先选定（opts.preferredJar，Web API / 菜单已选）
+            //  2) 按 scheme.yaml 从 pool 自动补齐
+            //  3) 扫方案目录 jar → 交互回调让用户挑正确的（CLI/TUI）
+            let recovered = false;
             if (activeScheme) {
-                console.error(`当前方案「${activeScheme}」目录内没有可运行的核心`);
-                console.error(`目录: ${this.serverDir}`);
-                console.error(`方案可能未补齐，可尝试: scheme switch ${activeScheme}`);
-            } else {
-                console.error('当前未激活任何方案');
-                console.error('请先创建并切换方案: scheme create <名称> --type <类型> --version <MC版本>');
-                console.error('例如: scheme create myserver --type vanilla --version 1.20.1');
+                try {
+                    const SchemeManager = require('./scheme_manager');
+                    const sm = new SchemeManager();
+                    const preferredJar = opts && opts.preferredJar;
+                    const allowPick = !opts || opts.allowPick !== false;
+
+                    let rr = await sm.recoverCore(activeScheme, preferredJar ? { jar: preferredJar } : {});
+
+                    // 需要用户选择：磁盘有候选，交给回调（CLI/TUI 交互）
+                    if (!rr.ok && rr.candidates && rr.candidates.length && allowPick) {
+                        console.warn(`⚠️ 无法确定服务器核心，方案目录内发现 ${rr.candidates.length} 个 jar：`);
+                        rr.candidates.forEach((c, i) => {
+                            const tag = c.matchesMeta ? ' (scheme.yaml 记录)' : '';
+                            console.warn(`   [${i + 1}] ${c.file} (${(c.size / 1024 / 1024).toFixed(1)} MB)${tag}`);
+                        });
+                        let chosen = null;
+                        const cb = opts && opts.onNeedPickJar;
+                        if (typeof cb === 'function') {
+                            try { chosen = await cb(rr.candidates, { scheme: activeScheme, serverDir: this.serverDir }); }
+                            catch (cbErr) { console.warn(`⚠️ 选择核心失败: ${cbErr.message}`); }
+                        }
+                        if (chosen) {
+                            rr = await sm.recoverCore(activeScheme, { jar: chosen });
+                        }
+                    }
+
+                    if (rr.ok) {
+                        const actionText = {
+                            selected: '已采用选定的核心',
+                            'already-present': '已找到方案记录的核心',
+                            'restored-from-pool': '已按 scheme.yaml 从资源池补齐核心'
+                        }[rr.action] || '核心已恢复';
+                        console.log(`✅ ${actionText}: ${rr.jar}`);
+                        if (rr.diagnostics && rr.diagnostics.length) {
+                            for (const d of rr.diagnostics) console.warn(`   ℹ️ ${d}`);
+                        }
+                        recovered = true;
+                    } else {
+                        for (const d of (rr.diagnostics || [])) console.warn(`   ℹ️ ${d}`);
+                        if (rr.reason) console.error(`   ${rr.reason}`);
+                    }
+                } catch (recoverErr) {
+                    console.warn(`⚠️ 核心恢复失败: ${recoverErr.message}`);
+                }
             }
-            logger.erro(`启动服务器失败：未找到服务器核心文件（方案=${activeScheme || '无'}，目录=${this.serverDir}）`);
-            return false;
+
+            if (!recovered) {
+                console.error('未找到服务器核心（.jar）');
+                if (activeScheme) {
+                    console.error(`当前方案「${activeScheme}」目录内没有可运行的核心`);
+                    console.error(`目录: ${this.serverDir}`);
+                    console.error('如需指定核心，可运行: wow scheme pick-jar <方案名> <jar路径>');
+                    console.error(`方案可能未补齐，可尝试: scheme switch ${activeScheme}`);
+                } else {
+                    console.error('当前未激活任何方案');
+                    console.error('请先创建并切换方案: scheme create <名称> --type <类型> --version <MC版本>');
+                    console.error('例如: scheme create myserver --type vanilla --version 1.20.1');
+                }
+                logger.erro(`启动服务器失败：未找到服务器核心文件（方案=${activeScheme || '无'}，目录=${this.serverDir}）`);
+                return false;
+            }
         }
 
         const cmd = await this._buildCommand(memory, extraJvmArgs);
