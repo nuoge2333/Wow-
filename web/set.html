@@ -1043,7 +1043,7 @@
             if (oldPwd) body.old_password = oldPwd;
             const r = await apiPost('/api/auth/set-password', body);
             if (r && r.token) {
-                sessionStorage.setItem('wow_token', r.token);
+                wowToken.save(r.token, wowToken.remembered());
                 syncAuthHeader();
             }
             sparePassword.value = '';

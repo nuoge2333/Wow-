@@ -23,8 +23,11 @@ const crypto = require('crypto');
 const axios = require('axios');
 
 const sync = require('./sync_common');
+const modrinthProxy = require('./modrinth_proxy');
 
-const API_BASE = process.env.WOW_MODRINTH_BASE || 'https://api.modrinth.com/v2';
+// API_BASE 保留为官方默认常量（兼容既有 import/测试）；实际请求统一走 modrinthProxy.apiBase()，
+// 后者会按 download.modrinth_proxy 配置自动改写到社区镜像。
+const API_BASE = 'https://api.modrinth.com/v2';
 const BATCH_SIZE = 100;          // Modrinth 单次 hash 查询上限
 const BATCH_GAP_MS = 200;        // 批间隔，避开 ~300 req/min 限流
 const BATCH_TIMEOUT_MS = 30000;  // 单批查询超时
@@ -94,7 +97,7 @@ async function queryHashes(hashes, opts = {}) {
     for (let bi = 0; bi < batches.length; bi++) {
         const batch = batches[bi];
         try {
-            const resp = await axios.post(`${API_BASE}/version_files`, {
+            const resp = await axios.post(`${modrinthProxy.apiBase()}/version_files`, {
                 hashes: batch,
                 algorithm
             }, {
@@ -272,7 +275,7 @@ async function fillFromModrinth(opts = {}) {
             // 临时文件名用 sha256，避免用 Modrinth 的 filename（不信任）
             const tmpPath = path.join(sessionDir, `${e.sha256}.jar`);
             const remaining = Math.max(5000, budgetMs - (Date.now() - t0));
-            const got = await downloadToTemp(file.url, tmpPath, log, e.size || (file.size || 0), remaining);
+            const got = await downloadToTemp(modrinthProxy.rewriteUrl(file.url), tmpPath, log, e.size || (file.size || 0), remaining);
             if (!got) {
                 needUpload.push({ path: e.path, reason: 'modrinth_download_failed' });
                 continue;

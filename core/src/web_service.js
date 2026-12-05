@@ -660,7 +660,7 @@ function startWeb(options = {}) {
      */
     function issueToken(res, email) {
         const secret = getJwtSecret();
-        const sessionTimeout = config.getConfig('web.session_timeout', 86400);
+        const sessionTimeout = config.getConfig('web.session_timeout', 604800);
         const token = jwt.sign(
             { email: String(email || 'admin@local').toLowerCase(), iat: Math.floor(Date.now() / 1000) },
             secret,
@@ -759,6 +759,33 @@ function startWeb(options = {}) {
             res.json({ valid: true, email: decoded.email });
         } catch (e) {
             res.json({ valid: false });
+        }
+    });
+
+    /**
+     * 静默刷新 Token（前端「活跃保活」用）。
+     *
+     * 设计：只要用户仍在活跃操作，前端定时携带当前有效 token 调本接口换发一张
+     * 全新 token（新 iat + 完整 session_timeout），避免长时间使用后 token 在
+     * 操作中途突然过期。本接口不放 publicPaths：require_login=true 时由
+     * authMiddleware 先校验 token 有效性并写入 req.user；免登录模式下 req.user
+     * 为空，此时签一张本地管理员 token 即可（本就无需登录，无安全副作用）。
+     *
+     * 注意：这里绝不降低鉴权强度——旧 token 无效时 authMiddleware 会直接 401，
+     * 本接口只在「已经证明持有有效 token」的前提下续期。
+     */
+    app.post('/api/auth/refresh', (req, res) => {
+        try {
+            const email = (req.user && req.user.email) || 'admin@local';
+            const sessionTimeout = config.getConfig('web.session_timeout', 604800);
+            const token = jwt.sign(
+                { email: String(email).toLowerCase(), iat: Math.floor(Date.now() / 1000) },
+                getJwtSecret(),
+                { expiresIn: sessionTimeout }
+            );
+            res.json({ success: true, token });
+        } catch (e) {
+            res.status(500).json({ success: false, error: e.message });
         }
     });
 
@@ -893,7 +920,7 @@ function startWeb(options = {}) {
 
         // 设完密码即为登录态：与 issueToken 同口径签发 token（issueToken 会直接
         // res.json，这里还要带 message，故就地签）。前端拿到后写入 sessionStorage。
-        const sessionTimeout = config.getConfig('web.session_timeout', 86400);
+        const sessionTimeout = config.getConfig('web.session_timeout', 604800);
         const token = jwt.sign(
             { email: admin, iat: Math.floor(Date.now() / 1000) },
             getJwtSecret(),

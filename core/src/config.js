@@ -32,7 +32,10 @@ const DEFAULT_CONFIG = {
     download: {
         mirror: 'https://bmclapi2.bangbang93.com',
         timeout: 30,
-        retry: 3
+        retry: 3,
+        // Modrinth 镜像加速：默认空 = 直连官方。国内 IP 慢可填社区镜像根地址，
+        // 如 https://mod.mcimirror.top，代码会把 api/cdn.modrinth.com 自动改写到它。
+        modrinth_proxy: ''
     },
     mod: {
         auto_dependencies: true,
@@ -76,6 +79,7 @@ const DEFAULT_CONFIG = {
         theme: 'default',
         dev_mode: false,        // V3.5.3：为 true 时未配 SMTP 仍回显登录验证码（仅开发用）
         auth_password: null,    // V3.5.3：离线密码（不配 SMTP 时的替代登录，存 scrypt 哈希）
+        session_timeout: 604800,// 登录令牌有效期（秒），默认 7 天。前端还有活跃保活静默续期。
         cors_origins: [],       // V3.5.3：允许的跨源域名白名单；空数组=仅同源
         // V3.5.7：危险指令开关（默认全关，保持安全基线）
         allow_scheme_ops: false,     // true = 放开 scheme create/switch/delete/edit/pull/prune/register/export/import

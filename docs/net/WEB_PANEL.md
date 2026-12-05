@@ -161,7 +161,7 @@ wow config wow web.auth_password "你的密码"
 | `mail.whitelist` | **登录邮箱白名单**，名单外邮箱无法获取验证码（V3.5.8） | `[]`（不限制） |
 | `web.auth_token` | JWT 签名密钥；也可手动指定。绑定非回环地址**或使用 `--tunnel`** 时必填 | 自动生成 |
 | `web.auth_password` | 离线登录密码（scrypt 哈希存储，V3.5.3） | `null` |
-| `web.session_timeout` | 登录会话有效期（秒） | `86400`（24 小时） |
+| `web.session_timeout` | 登录会话有效期（秒），默认 7 天；前端有活跃保活静默续期 | `604800`（7 天） |
 | `web.dev_mode` | 开发模式。未配 SMTP 时会回显验证码，**生产环境务必关闭** | `false` |
 | `web.port` | 监听端口 | `8080` |
 | `web.host` | 绑定地址 | `127.0.0.1` |

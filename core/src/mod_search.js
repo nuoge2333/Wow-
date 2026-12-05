@@ -10,8 +10,13 @@
 const path = require('path');
 const axios = require('axios');
 const cf = require('./cf_client');
+const modrinthProxy = require('./modrinth_proxy');
 
-const MODRINTH_API = 'https://api.modrinth.com/v2';
+const MODRINTH_API = 'https://api.modrinth.com/v2'; // 官方默认（兼容既有测试）
+// 实际 API 基址走镜像配置；未配镜像时等价于 MODRINTH_API
+const api = () => modrinthProxy.apiBase();
+// 把 Modrinth CDN 直链改写到镜像；未配镜像时原样返回
+const rw = (url) => modrinthProxy.rewriteUrl(url);
 const MINECRAFT_GAME_ID = 432;
 
 const UA = 'wow-server-panel/3.5.6 (+https://gitee.com/nuoge233/wow)';
@@ -113,7 +118,7 @@ async function searchModrinth(query, opts = {}, projectType = 'mod') {
 
     let resp;
     try {
-        resp = await axios.get(`${MODRINTH_API}/search`, {
+        resp = await axios.get(`${api()}/search`, {
             params: {
                 query,
                 limit: opts.limit || 20,
@@ -145,7 +150,7 @@ async function searchModrinth(query, opts = {}, projectType = 'mod') {
             projectType,
             url: `https://modrinth.com/${projectType}/${hit.slug}`,
             icon_url: hit.icon_url || '',
-            download_url: file ? file.url : '',
+            download_url: file ? rw(file.url) : '',
             filename: file ? file.filename : ''
         });
     }
@@ -172,7 +177,7 @@ async function pickModrinthFile(projectId, loader, version) {
 
     let resp;
     try {
-        resp = await axios.get(`${MODRINTH_API}/project/${projectId}/version`, {
+        resp = await axios.get(`${api()}/project/${projectId}/version`, {
             params,
             headers: { 'User-Agent': UA },
             timeout: 15000
@@ -188,7 +193,7 @@ async function pickModrinthFile(projectId, loader, version) {
     const v = list[0];
     const file = (v.files || []).find(f => f.primary) || (v.files || [])[0];
     if (!file) return null;
-    return { url: file.url, filename: file.filename, version_number: v.version_number };
+    return { url: rw(file.url), filename: file.filename, version_number: v.version_number };
 }
 
 /**
@@ -242,7 +247,7 @@ async function searchCurseForge(query, opts = {}, projectType = 'mod') {
             projectType,
             url: m.links && m.links.websiteUrl,
             icon_url: (m.thumbnailUrl && m.thumbnailUrl.url) || m.thumbnailUrl || '',
-            download_url: file ? (file.downloadUrl || '') : '',
+            download_url: file ? rw(file.downloadUrl || '') : '',
             filename: file ? file.fileName : ''
         };
     }).filter(r => r.download_url); // 无直链的结果前端无法一键下载，直接剔除
@@ -291,7 +296,7 @@ async function getInfo(source, project) {
 async function getModrinthInfo(id) {
     let resp;
     try {
-        resp = await axios.get(`${MODRINTH_API}/project/${encodeURIComponent(id)}`, {
+        resp = await axios.get(`${api()}/project/${encodeURIComponent(id)}`, {
             headers: { 'User-Agent': UA },
             timeout: 15000
         });
@@ -313,7 +318,7 @@ async function getModrinthInfo(id) {
         body: p.body || '',
         icon_url: p.icon_url || '',
         url: `https://modrinth.com/mod/${p.slug}`,
-        download_url: file ? file.url : '',
+        download_url: file ? rw(file.url) : '',
         dependencies: await getModrinthDependencies(p.id)
     };
 }
@@ -325,7 +330,7 @@ async function getModrinthAuthor(project) {
     const teamId = project && project.team;
     if (!teamId) return '';
     try {
-        const resp = await axios.get(`${MODRINTH_API}/team/${teamId}/members`, {
+        const resp = await axios.get(`${api()}/team/${teamId}/members`, {
             headers: { 'User-Agent': UA },
             timeout: 10000
         });
@@ -351,7 +356,7 @@ async function getModrinthDependencies(projectId) {
 
     // pickModrinthFile 未暴露 dependencies，这里再取一次完整版本对象
     try {
-        const resp = await axios.get(`${MODRINTH_API}/project/${projectId}/version`, {
+        const resp = await axios.get(`${api()}/project/${projectId}/version`, {
             headers: { 'User-Agent': UA },
             timeout: 15000
         });
@@ -383,7 +388,7 @@ async function pickModrinthVersion(projectId, loader, mcVersion) {
 
     let resp;
     try {
-        resp = await axios.get(`${MODRINTH_API}/project/${projectId}/version`, {
+        resp = await axios.get(`${api()}/project/${projectId}/version`, {
             params,
             headers: { 'User-Agent': UA },
             timeout: 15000
@@ -405,7 +410,7 @@ async function pickModrinthVersion(projectId, loader, mcVersion) {
         dependency_type: d.dependency_type == null ? 'required' : String(d.dependency_type)
     }));
     return {
-        url: file.url,
+        url: rw(file.url),
         filename: file.filename,
         version_number: v.version_number,
         dependencies: deps
@@ -433,7 +438,7 @@ async function getCurseForgeInfo(id) {    // V3.5.25：走三层降级并缓存�
         body: '',
         icon_url: (m.thumbnailUrl && m.thumbnailUrl.url) || m.thumbnailUrl || '',
         url: m.links && m.links.websiteUrl,
-        download_url: file ? (file.downloadUrl || '') : '',
+        download_url: file ? rw(file.downloadUrl || '') : '',
         dependencies: []
     };
 }
@@ -465,7 +470,7 @@ async function listVersionsModrinth(id, opts, limit) {
     if (opts.mcVersion) params.game_versions = JSON.stringify([opts.mcVersion]);
     let resp;
     try {
-        resp = await axios.get(`${MODRINTH_API}/project/${encodeURIComponent(id)}/version`, {
+        resp = await axios.get(`${api()}/project/${encodeURIComponent(id)}/version`, {
             params,
             headers: { 'User-Agent': UA },
             timeout: 15000
@@ -525,7 +530,7 @@ async function listVersionsCurseForge(id, opts, limit) {
             dependencies: (f.dependencies || [])
                 .filter(d => d.relationType === 1 || d.relationType === 2)
                 .map(d => ({ project_id: String(d.modId || d.id || ''), dependency_type: d.relationType === 1 ? 'required' : 'optional' })),
-            primaryFile: f.downloadUrl ? { url: f.downloadUrl, filename: f.fileName || '' } : null
+            primaryFile: f.downloadUrl ? { url: rw(f.downloadUrl), filename: f.fileName || '' } : null
         }))
     };
 }
@@ -570,7 +575,7 @@ async function getVersionDependencies(source, project, versionId) {
     // Modrinth：直接取指定版本对象
     let resp;
     try {
-        resp = await axios.get(`${MODRINTH_API}/project/${encodeURIComponent(id)}/version/${encodeURIComponent(vid)}`, {
+        resp = await axios.get(`${api()}/project/${encodeURIComponent(id)}/version/${encodeURIComponent(vid)}`, {
             headers: { 'User-Agent': UA }, timeout: 15000
         });
     } catch (e) {
@@ -611,7 +616,7 @@ async function resolveVersionFile(source, project, versionId) {
         const file = (m.latestFiles || []).find(f => String(f.id || f.fileId || '') === vid);
         if (!file || !file.downloadUrl) return null;
         return {
-            url: file.downloadUrl,
+            url: rw(file.downloadUrl),
             filename: file.fileName || '',
             versionNumber: file.displayName || file.fileName || '',
             versionId: vid
@@ -621,7 +626,7 @@ async function resolveVersionFile(source, project, versionId) {
     // Modrinth：直接取指定版本对象
     let resp;
     try {
-        resp = await axios.get(`${MODRINTH_API}/project/${encodeURIComponent(id)}/version/${encodeURIComponent(vid)}`, {
+        resp = await axios.get(`${api()}/project/${encodeURIComponent(id)}/version/${encodeURIComponent(vid)}`, {
             headers: { 'User-Agent': UA }, timeout: 15000
         });
     } catch (e) {
@@ -631,7 +636,7 @@ async function resolveVersionFile(source, project, versionId) {
     const file = (v.files || []).find(f => f.primary) || (v.files || [])[0];
     if (!file || !file.url) return null;
     return {
-        url: file.url,
+        url: rw(file.url),
         filename: file.filename || '',
         versionNumber: v.version_number || v.name || '',
         versionId: vid

@@ -177,6 +177,10 @@
                     <button class="btn-secondary" id="send-code-btn">获取验证码</button>
                 </div>
             </div>
+            <label class="remember-row" style="display:flex;align-items:center;gap:6px;margin:10px 0;font-size:13px;color:#aaa;cursor:pointer;">
+                <input type="checkbox" id="remember-me" style="cursor:pointer;" />
+                <span>记住我（7 天内免重复登录，关闭浏览器仍保持）</span>
+            </label>
             <button class="btn-primary" id="login-btn">登录</button>
             <div id="message" class="error-msg"></div>
         </div>
@@ -196,6 +200,7 @@
         </div>
     </div>
 
+    <script src="/js/auth_guard.js"></script>
     <script>
         (function() {
             const emailInput = document.getElementById('email');
@@ -203,6 +208,7 @@
             const sendBtn = document.getElementById('send-code-btn');
             const loginBtn = document.getElementById('login-btn');
             const msgEl = document.getElementById('message');
+            const rememberEl = document.getElementById('remember-me');
 
             // 指令二：密码登录（备用钥匙）。未设置密码时整条通道不出现。
             const tabsEl = document.getElementById('login-tabs');
@@ -318,7 +324,7 @@
                     });
                     const data = await resp.json().catch(() => ({}));
                     if (resp.ok && data.success && data.token) {
-                        sessionStorage.setItem('wow_token', data.token);
+                        wowToken.save(data.token, rememberEl.checked);
                         setPasswordMessage('登录成功，正在跳转...', false);
                         window.location.href = '/index.html';
                         return;
@@ -361,8 +367,8 @@
                     });
                     const data = await resp.json();
                     if (resp.ok && data.success && data.token) {
-                        // 保存 token 到 sessionStorage，关闭页面即失效
-                        sessionStorage.setItem('wow_token', data.token);
+                        // 「记住我」勾选后落 localStorage（关浏览器仍保持），否则仅 session
+                        wowToken.save(data.token, rememberEl.checked);
                         setMessage('登录成功，正在跳转...', false);
                         // 跳转到主框架
                         window.location.href = '/index.html';
@@ -399,7 +405,7 @@
             });
 
             // 如果已经登录，直接跳转到主页
-            const token = sessionStorage.getItem('wow_token');
+            const token = wowToken.get();
             if (token) {
                 // 验证 token 是否有效
                 fetch('/api/auth/verify', {
@@ -409,10 +415,10 @@
                     if (data.valid) {
                         window.location.href = '/index.html';
                     } else {
-                        sessionStorage.removeItem('wow_token');
+                        wowToken.clear();
                     }
                 }).catch(() => {
-                    sessionStorage.removeItem('wow_token');
+                    // 网络异常不误清 token
                 });
             }
 

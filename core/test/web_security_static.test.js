@@ -148,7 +148,12 @@ check('login.html 查询 auth/config 并按需显示 Tab', () => {
 check('login.html 密码登录走 login-password 并保存 token', () => {
     const h = webOf('login.html');
     assert.ok(/fetch\('\/api\/auth\/login-password'/.test(h), '未调用 login-password');
-    assert.ok(/sessionStorage\.setItem\('wow_token', data\.token\)/.test(h), '未保存 token');
+    // V3.9.1：token 保存统一走 wowToken.save(token, remember)，内部仍写 sessionStorage
+    // （勾选「记住我」时另写 localStorage）。两条写法都接受。
+    assert.ok(
+        /wowToken\.save\(data\.token,/.test(h) || /sessionStorage\.setItem\('wow_token', data\.token\)/.test(h),
+        '未保存 token'
+    );
     assert.ok(/retry_after_seconds/.test(h), '429 未处理');
 });
 

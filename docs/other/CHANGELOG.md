@@ -127,6 +127,51 @@
 
 ---
 
+## [未发版修复] — 2026-12-05：鉴权过期 P0 + Modrinth 镜像加速 + 上传进度条
+
+> 三项 P0 来自简幻欢实机反馈。按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行时并入正式版本号。
+> 本次只提交 + 双端推送，不升版本号、不打 tag、不发 Release。
+
+### 任务一：Web 鉴权过期修复
+
+- **默认 7 天**：`web.session_timeout` 默认由 86400（1 天）改为 **604800（7 天）**——`config.js` 默认值、
+  `web_service.js` 两处 token 签发点、`config_schema.js`、`docs/CONFIG.md`、`docs/net/WEB_PANEL.md` 同步。
+- **启停不影响登录态**：排查确认 `server start/stop` 链路并未清除 Web token（退出登录按钮才清，
+  JWT 密钥来自持久化的 `web.auth_token`，启停不重置）。新增静态守卫测试锁定这一不变量。
+- **静默刷新 + 记住我**：
+  - 新增 `POST /api/auth/refresh`（需有效 token，不在 publicPaths，不降低鉴权强度），签发带新
+    `iat` + 完整 7 天有效期的新 token；
+  - 前端 `auth_guard.js` 提供统一 `wowToken`（get 优先 session、回退 localStorage）与会话回填，
+    登录页加「记住我」复选框（勾选落 localStorage，关浏览器仍保持）；
+  - 顶层窗口安装活跃保活：页面可见且最近 5 分钟有操作时，每分钟调 refresh 静默续期，
+    只在顶层窗口安装（避免 iframe 并发刷新）；退出登录同时清 session 与 localStorage。
+
+### 任务二：Modrinth 镜像加速
+
+- `download.modrinth_proxy` 新增字段，默认空（直连官方，零回归）；`WOW_MODRINTH_PROXY` /
+  `WOW_MODRINTH_BASE` 环境变量可临时覆盖（优先级更高）。
+- 新增 `core/src/modrinth_proxy.js`：`apiBase()` 与 `rewriteUrl(url)`，把 `api.modrinth.com` /
+  `cdn.modrinth.com` 改写到镜像根，第三方域名不碰，`/v2` 不重复追加，尾斜杠规范化。
+- `sync_modrinth.js`（version_files 查询 + 下载直链）与 `mod_search.js`（9 处 API 拼接 + 9 处 CDN 直链）
+  全部接入；Web 设置页由 `/api/config/schema` 动态生成，提示语：
+  「由于 Modrinth 官方限制国内 IP 速度，若下载缓慢，请在此填入第三方镜像源地址。」
+
+### 任务三：Web 文件上传进度条
+
+- `file.html` 文件上传、`tool.html` 解压包上传均从裸 `fetch` 改用原生 `XMLHttpRequest` +
+  `upload.onprogress` 实时百分比；file 页新增进度条 UI，tool 页上传阶段 0~50% / 解压 50~100%。
+- 网络中断走 `onerror`/`onabort`，明确提示「上传失败，请检查网络或重试」，不再一直转圈。
+- `web/` 与 `themes/default/` 六份相关页面逐字节同步。
+
+### 测试
+
+- 新增 `auth_expiry_p0.test.js`（17 项）、`modrinth_proxy.test.js`（17 项）、
+  `upload_progress.test.js`（8 项）、`auth_refresh_e2e.test.js`（6 项运行时 E2E）。
+- `web_security_static.test.js` 的 token 保存断言升级为兼容 `wowToken.save()`（语义不变）。
+- 全量 `npm test` **100 个文件全绿**（96.8s）。
+
+---
+
 ## [3.9.1-26.4e] — 2026-12-04：多实例监听泄漏 P0 + Windows 跨进程假死 P0 + 方案目录自动扫描/核心恢复
 
 > 本版由用户明确指令「发版 V3.9.1」触发。语义版本 3.9.0 → 3.9.1（补丁迭代），

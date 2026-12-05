@@ -173,7 +173,12 @@
             // 退出登录
             document.getElementById('logout-btn').addEventListener('click', function() {
                 if (confirm('确定要退出登录吗？')) {
-                    sessionStorage.removeItem('wow_token');
+                    // 同时清除会话级与「记住我」持久 token，确保真正登出
+                    try {
+                        sessionStorage.removeItem('wow_token');
+                        localStorage.removeItem('wow_token');
+                        localStorage.removeItem('wow_remember');
+                    } catch (e) { /* 存储被禁用时忽略 */ }
                     // 跳转到登录页
                     window.parent.location.href = '/login.html';
                 }

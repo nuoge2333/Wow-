@@ -567,22 +567,39 @@
                 compressStatus.textContent = '上传中...';
 
                 try {
-                    // 上传文件到服务器
+                    // V3.9.1：上传改用原生 XMLHttpRequest 的 upload.onprogress 实时反馈
+                    // 上传阶段占 0~50%，解压阶段 50~100%。网络中断明确提示，不再一直转圈。
                     const formData = new FormData();
                     formData.append('file', selectedFile);
-                    const uploadResp = await fetch('/api/upload', {
-                        method: 'POST',
-                        headers: { 'Authorization': 'Bearer ' + token },
-                        body: formData
+                    const uploadData = await new Promise((resolve, reject) => {
+                        const xhr = new XMLHttpRequest();
+                        xhr.open('POST', '/api/upload');
+                        xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+                        xhr.upload.onprogress = (e) => {
+                            if (e.lengthComputable && e.total > 0) {
+                                const pct = Math.min(50, Math.round(e.loaded / e.total * 50));
+                                compressProgressFill.style.width = pct + '%';
+                                compressStatus.textContent = `上传中 ${Math.round(e.loaded / e.total * 100)}%`;
+                            }
+                        };
+                        xhr.onload = () => {
+                            if (xhr.status < 200 || xhr.status >= 300) {
+                                reject(new Error('上传失败，请检查网络或重试'));
+                                return;
+                            }
+                            try { resolve(JSON.parse(xhr.responseText)); }
+                            catch (err) { reject(new Error('服务器响应异常')); }
+                        };
+                        xhr.onerror = () => reject(new Error('上传失败，请检查网络或重试'));
+                        xhr.onabort = () => reject(new Error('上传失败，请检查网络或重试'));
+                        xhr.send(formData);
                     });
-                    if (!uploadResp.ok) throw new Error('上传失败');
-                    const uploadData = await uploadResp.json();
                     const filePath = uploadData.path;
 
                     // 执行解压命令
                     compressStatus.textContent = '解压中...';
                     compressProgressFill.style.width = '50%';
-                    const result = await apiExec('install', [filePath, '-o', './']);
+                    await apiExec('install', [filePath, '-o', './']);
                     compressProgressFill.style.width = '100%';
                     compressStatus.textContent = '✅ 解压完成';
                     showToast('解压完成', 'success');
@@ -590,8 +607,8 @@
                     fileInput.value = '';
                     uploadArea.querySelector('div:not(.icon)').textContent = '点击或拖拽上传压缩包';
                 } catch (e) {
-                    compressStatus.textContent = '❌ 失败';
-                    showToast('解压失败: ' + e.message, 'error');
+                    compressStatus.textContent = '❌ 上传失败，请检查网络或重试';
+                    showToast(e.message || '上传失败，请检查网络或重试', 'error');
                 } finally {
                     extractBtn.disabled = false;
                     setTimeout(() => {

@@ -274,6 +274,17 @@
             </label>
         </div>
 
+        <!-- 上传进度条（V3.9.1：实时反馈 + 失败提示，不再“一直转圈”） -->
+        <div id="upload-progress" style="display:none;padding:8px 14px;background:var(--bg-secondary,#1e1e1e);border-bottom:1px solid var(--border,#333);">
+            <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-secondary,#bbb);margin-bottom:5px;">
+                <span id="upload-progress-label">上传中...</span>
+                <span id="upload-progress-pct">0%</span>
+            </div>
+            <div style="height:8px;background:var(--border,#333);border-radius:4px;overflow:hidden;">
+                <div id="upload-progress-fill" style="height:100%;width:0%;background:linear-gradient(90deg,#4caf50,#8bc34a);transition:width .15s;"></div>
+            </div>
+        </div>
+
         <!-- 路径栏 -->
         <div class="path-bar" id="path-bar">
             <span class="crumb" data-path="">🏠 根目录</span>
@@ -683,8 +694,9 @@
                 window.open(url, '_blank');
             }
 
-            async function uploadFiles(files) {
-                // 上传文件：使用 FormData
+            function uploadFiles(files) {
+                // V3.9.1：改用原生 XMLHttpRequest 的 upload.onprogress 实时反馈进度
+                // （原生 fetch 无法监听上传进度）。网络中断走 onerror/onabort 明确提示，不再一直转圈。
                 const formData = new FormData();
                 for (const file of files) {
                     // 保留相对路径
@@ -693,22 +705,63 @@
                 }
                 formData.append('path', currentPath || '');
                 if (currentScheme) formData.append('scheme', currentScheme);
-                try {
-                    const resp = await fetch('/api/upload', {
-                        method: 'POST',
-                        headers: { 'Authorization': 'Bearer ' + token },
-                        body: formData
-                    });
-                    if (!resp.ok) {
-                        const err = await resp.json();
-                        throw new Error(err.error || '上传失败');
+
+                const progressBox = document.getElementById('upload-progress');
+                const labelEl = document.getElementById('upload-progress-label');
+                const pctEl = document.getElementById('upload-progress-pct');
+                const fillEl = document.getElementById('upload-progress-fill');
+                progressBox.style.display = 'block';
+                labelEl.textContent = `上传中 ${files.length} 个文件...`;
+                pctEl.textContent = '0%';
+                fillEl.style.width = '0%';
+                if (uploadBtn) uploadBtn.disabled = true;
+
+                let settled = false;
+                const finish = () => {
+                    if (uploadBtn) uploadBtn.disabled = false;
+                    setTimeout(() => { progressBox.style.display = 'none'; }, 1200);
+                };
+
+                const xhr = new XMLHttpRequest();
+                xhr.open('POST', '/api/upload');
+                xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+                xhr.upload.onprogress = (e) => {
+                    if (e.lengthComputable && e.total > 0) {
+                        const pct = Math.min(100, Math.round(e.loaded / e.total * 100));
+                        fillEl.style.width = pct + '%';
+                        pctEl.textContent = pct + '%';
+                        labelEl.textContent = `上传中 ${e.loaded >= e.total ? '处理中...' : ''}`;
                     }
-                    const data = await resp.json();
-                    alert(`上传成功 ${data.uploaded || 0} 个文件`);
-                    loadFiles(currentPath);
-                } catch (e) {
-                    alert('上传失败: ' + e.message);
-                }
+                };
+                xhr.onload = () => {
+                    if (settled) return; settled = true;
+                    let data = {};
+                    try { data = JSON.parse(xhr.responseText); } catch (e) { /* 非 JSON 响应 */ }
+                    if (xhr.status >= 200 && xhr.status < 300) {
+                        fillEl.style.width = '100%';
+                        pctEl.textContent = '100%';
+                        labelEl.textContent = '上传完成';
+                        alert(`上传成功 ${data.uploaded || 0} 个文件`);
+                        loadFiles(currentPath);
+                    } else {
+                        labelEl.textContent = '上传失败';
+                        alert('上传失败，请检查网络或重试' + (data.error ? '：' + data.error : ''));
+                    }
+                    finish();
+                };
+                xhr.onerror = () => {
+                    if (settled) return; settled = true;
+                    labelEl.textContent = '上传失败';
+                    alert('上传失败，请检查网络或重试');
+                    finish();
+                };
+                xhr.onabort = () => {
+                    if (settled) return; settled = true;
+                    labelEl.textContent = '上传已取消';
+                    alert('上传失败，请检查网络或重试');
+                    finish();
+                };
+                xhr.send(formData);
             }
 
             async function mkdir() {

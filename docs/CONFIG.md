@@ -88,10 +88,16 @@ server:
 | `mirror` | string | `https://bmclapi2.bangbang93.com` | 下载镜像源 |
 | `timeout` | integer | `30` | 下载超时（秒） |
 | `retry` | integer | `3` | 下载失败重试次数 |
+| `modrinth_proxy` | string | `''` | Modrinth 镜像加速根地址。留空 = 直连官方；填写后 `api.modrinth.com` / `cdn.modrinth.com` 自动改写到该镜像 |
 
 **可用镜像：**
 - `https://bmclapi2.bangbang93.com` — BMCLAPI2（国内推荐）
 - `https://launcher.mojang.com` — Mojang 官方源
+
+> 🌏 **Modrinth 镜像加速**：由于 Modrinth 官方限制国内 IP 速度，模组搜索/下载缓慢时，
+> 可在 `download.modrinth_proxy` 填入第三方镜像根地址（如 `https://mod.mcimirror.top`）。
+> 填好后代码会把 API 与 CDN 域名自动改写到镜像，搜索与下载都走加速通道；留空则行为与官方直连完全一致。
+> 也可用环境变量 `WOW_MODRINTH_PROXY` 临时覆盖（优先级更高）。
 
 **示例：**
 ```yaml
@@ -195,7 +201,7 @@ backup:
 | `auth_password` | string | `null` | 🔺 **V3.5.3** 离线登录密码。未配 SMTP 时的替代登录方式；填写明文后首次登录会自动转成 scrypt 哈希落盘 |
 | `run_startup` | boolean | `true` | 是否随 CLI 自动启动 Web 服务 |
 | `theme` | string | `default` | 当前激活的主题包名称 |
-| `session_timeout` | integer | `86400` | 登录会话有效期（秒），默认 24 小时 |
+| `session_timeout` | integer | `604800` | 登录会话有效期（秒），默认 7 天。前端还有「活跃保活」静默续期，只要你在操作面板就不会中途掉登录 |
 | `dev_mode` | boolean | `false` | 开发模式（开启后暴露调试信息；未配 SMTP 时会回显验证码） |
 | `cors_origins` | array | `[]` | 允许的跨源域名白名单；空数组 = 仅同源 |
 | `allow_scheme_ops` | boolean | `false` | 🔺 **V3.5.7** 放开 `scheme create/switch/delete/edit/pull/prune/register/export/import` |
@@ -212,7 +218,7 @@ web:
   auth_password: null
   run_startup: true
   theme: dark
-  session_timeout: 86400
+  session_timeout: 604800
   cors_origins: []
   allow_scheme_ops: false
   allow_remote_install: false
@@ -531,6 +537,7 @@ download:
   mirror: https://bmclapi2.bangbang93.com
   timeout: 30
   retry: 3
+  modrinth_proxy: ''   # Modrinth 镜像加速。国内慢可填 https://mod.mcimirror.top
 
 mod:
   auto_dependencies: true
@@ -549,7 +556,7 @@ web:
   auth_token: null
   run_startup: true
   theme: default
-  session_timeout: 86400
+  session_timeout: 604800
 
 mail:
   smtp:

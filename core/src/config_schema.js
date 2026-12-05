@@ -97,6 +97,11 @@ const SCHEMA = [
         key: 'download.retry', type: 'number', group: '下载', label: '重试次数',
         desc: '下载失败后的重试次数。默认 3 次。', advanced: true
     },
+    {
+        key: 'download.modrinth_proxy', type: 'string', group: '下载', label: 'Modrinth 镜像加速',
+        desc: '由于 Modrinth 官方限制国内 IP 速度，若下载缓慢，请在此填入第三方镜像源地址。',
+        placeholder: 'https://mod.mcimirror.top'
+    },
 
     // ==================== 模组 ====================
     {
@@ -197,7 +202,7 @@ const SCHEMA = [
     },
     {
         key: 'web.session_timeout', type: 'number', group: 'Web 面板', label: '登录有效期（秒）',
-        desc: '登录后多久需要重新登录，默认 86400（一天）。', advanced: true
+        desc: '登录后多久需要重新登录，默认 604800（7 天）。前端还有「活跃保活」：只要你在操作面板，令牌会自动静默续期，不会中途突然掉登录。', advanced: true
     },
     {
         key: 'web.allow_scheme_ops', type: 'boolean', group: 'Web 面板', label: '允许面板操作方案',
