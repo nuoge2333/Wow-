@@ -27,15 +27,17 @@
  */
 const TEMPLATES = {
     // a = 低配 / 极致省内存
+    // V2 补丁（P0 防呆）：unlock 紧跟堆参数放在最前——SoftMaxHeapSize /
+    // G1PeriodicGCInterval 均为实验参数，必须排在 unlock 之后，否则部分 JVM 直接崩。
+    // 底层 enforceExperimentalUnlock 仍会在 build 时兜底重排，不依赖此处手写顺序。
     a: [
-        '-Xms512M', '-Xmx2500M', '-XX:SoftMaxHeapSize=1500M',
+        '-Xms512M', '-Xmx2500M', '-XX:+UnlockExperimentalVMOptions', '-XX:SoftMaxHeapSize=1500M',
         '-XX:+UseG1GC', '-XX:+ParallelRefProcEnabled', '-XX:MaxGCPauseMillis=200',
         '-XX:G1NewSizePercent=30', '-XX:G1MaxNewSizePercent=40', '-XX:G1HeapRegionSize=8M',
         '-XX:G1ReservePercent=20', '-XX:G1MixedGCCountTarget=4', '-XX:InitiatingHeapOccupancyPercent=20',
         '-XX:SurvivorRatio=32', '-XX:MaxTenuringThreshold=1', '-XX:+DisableExplicitGC',
         '-XX:+UseStringDeduplication', '-XX:G1PeriodicGCInterval=60000',
-        '-XX:MaxHeapFreeRatio=30', '-XX:MinHeapFreeRatio=10', '-XX:-ShrinkHeapInSteps',
-        '-XX:+UnlockExperimentalVMOptions'
+        '-XX:MaxHeapFreeRatio=30', '-XX:MinHeapFreeRatio=10', '-XX:-ShrinkHeapInSteps'
     ],
     // b = 平衡 / 主力首选 / Aikar's 标准
     b: [
@@ -49,8 +51,11 @@ const TEMPLATES = {
         '-XX:MaxTenuringThreshold=1', '-Dusing.aikars.flags=https://mcflags.emc.gs', '-Daikars.new.flags=true'
     ],
     // c = 性能 / ZGC / 低延迟
+    // V2 补丁（P0 防呆）：-XX:+ZGenerational 是实验特性，必须前置 unlock，
+    // 否则部分 Java 环境报「Unrecognized VM option」崩溃。底层 enforceExperimentalUnlock
+    // 会在 build 时兜底保证顺序（此处手写位置仅求配置整洁）。
     c: [
-        '-Xms8G', '-Xmx8G', '-XX:+UseZGC', '-XX:+ZGenerational',
+        '-Xms8G', '-Xmx8G', '-XX:+UnlockExperimentalVMOptions', '-XX:+UseZGC', '-XX:+ZGenerational',
         '-XX:+AlwaysPreTouch', '-XX:+DisableExplicitGC'
     ],
     // d = 自定义：完全由 override_args 决定；为空时由兜底逻辑注入 -Xmx2G
@@ -200,6 +205,48 @@ function enforceGcExclusivity(args, overrideArgs) {
     return { args: kept, removed };
 }
 
+// ==================== 实验特性解锁参数强制前置（V2 补丁 · P0 防呆）====================
+
+/** 实验特性解锁开关——必须在任何实验性参数之前出现，否则 JVM 直接报错退出。 */
+const UNLOCK_EXPERIMENTAL = '-XX:+UnlockExperimentalVMOptions';
+
+/** 是否为 -Xms / -Xmx 等基础堆参数（unlock 应紧跟其后） */
+function isHeapFlag(arg) {
+    return /^-Xm[xs]/.test(String(arg || ''));
+}
+
+/**
+ * 实验特性解锁参数强制前置（不依赖模板 / JSON 字典的手写顺序）。
+ *
+ * 背景：模板 A 曾把 -XX:+UnlockExperimentalVMOptions 放在数组末尾，而
+ * -XX:SoftMaxHeapSize / -XX:G1PeriodicGCInterval 等实验参数在它前面——部分
+ * Java 环境直接崩。根因是「参数顺序靠手写维护」不可靠。
+ *
+ * 铁律：拦截整个参数数组（模板 + override + 自定义），只要含
+ * -XX:+UnlockExperimentalVMOptions：
+ *   1. 从原位置移除（含重复项，只保留一个）；
+ *   2. 强制插入到最前面——跳过开头的 -Xms/-Xmx 堆参数后，紧跟其后；
+ *      若无堆参数，则插到 index 0。
+ * 这样 unlock 永远先于任何实验性参数（SoftMaxHeapSize / G1PeriodicGCInterval /
+ * ZGenerational 等），任何模板 / override 顺序都不会再崩。
+ *
+ * @param {string[]} args
+ * @returns {{args: string[], moved: boolean, count: number}}
+ */
+function enforceExperimentalUnlock(args) {
+    const list = Array.isArray(args) ? args.slice() : [];
+    const hits = list.filter(a => a === UNLOCK_EXPERIMENTAL);
+    if (hits.length === 0) return { args: list, moved: false, count: 0 };
+
+    // 1. 移除所有 unlock（含重复，只保留一个前置）
+    const rest = list.filter(a => a !== UNLOCK_EXPERIMENTAL);
+    // 2. 插入点：跳过开头的连续堆参数，紧跟其后
+    let insertAt = 0;
+    while (insertAt < rest.length && isHeapFlag(rest[insertAt])) insertAt++;
+    rest.splice(insertAt, 0, UNLOCK_EXPERIMENTAL);
+    return { args: rest, moved: true, count: hits.length };
+}
+
 // ==================== 内存红线 ====================
 
 /**
@@ -328,6 +375,13 @@ function buildJvmArgs(opts = {}) {
         }
     }
 
+    // 6. V2 补丁（P0 防呆）：实验特性解锁参数强制前置。
+    //    拦截「模板 + override + 自定义」合并后的整个数组，把 unlock 移到
+    //    堆参数之后、所有实验参数之前——彻底不依赖字典手写顺序。
+    //    这是所有调用路径（server.start / Web preview / interactive）的必经点。
+    const unlock = enforceExperimentalUnlock(merged);
+    merged = unlock.args;
+
     return { args: merged, removed, injected, warnings };
 }
 
@@ -352,7 +406,9 @@ function applyMemoryOverride(args, memory) {
         out.unshift('-Xmx' + m);
         out.push('-Xms' + m);
     }
-    return { args: out, changed: true };
+    // V2 补丁（P0 防呆）：补/换堆参数后，重新强制 unlock 前置。
+    // unshift -Xmx 会把原本排在堆参数后的 unlock 挤到后面，这里复位不变量。
+    return { args: enforceExperimentalUnlock(out).args, changed: true };
 }
 
 module.exports = {
@@ -367,6 +423,9 @@ module.exports = {
     isG1Flag,
     isZgcFlag,
     isJavaagent,
+    isHeapFlag,
+    enforceExperimentalUnlock,
+    UNLOCK_EXPERIMENTAL,
     enforceGcExclusivity,
     toBytes,
     formatBytes,

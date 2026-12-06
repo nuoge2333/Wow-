@@ -127,6 +127,23 @@
 
 ---
 
+## [未发版修复] — 2026-12-06（V2 补丁）：JVM 参数底层统一防呆
+
+> 来自实机反馈的 P0 V2 补丁。按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行并入正式版本号。
+> 本次只提交 + 双端推送，不升版本号、不打 tag、不发 Release。
+
+- **底层强制前置**：`jvm_args.js` 新增 `enforceExperimentalUnlock()`——拦截整个参数数组
+  （模板 + override + 自定义），把 `-XX:+UnlockExperimentalVMOptions` 从原位置移除（含去重），
+  强制插到堆参数之后、所有实验参数之前。不再依赖 JSON 字典手写顺序。
+- **全覆盖**：`buildJvmArgs()`（server.start / Web preview / interactive 的统一必经点）与
+  `applyMemoryOverride()`（补 -Xmx 后复位不变量）都调用前置逻辑，任意顺序都不会崩。
+- **模板 A 整理**：`-XX:+UnlockExperimentalVMOptions` 从末尾挪到紧跟 -Xms/-Xmx 的位置
+  （原末尾导致 SoftMaxHeapSize / G1PeriodicGCInterval 在它前面，部分 JVM 直接崩）。
+- **模板 C 兜底**：补上 unlock 保护 `-XX:+ZGenerational`（实验特性），即使字典被打乱，
+  build 时底层仍强制前置。
+- **测试**：新增 `jvm_unlock_p0`（12 项，覆盖底层原语/模板 A/C/全链路/去重/内存覆盖）。
+  全量 `npm test` 102 文件全绿。
+
 ## [未发版修复] — 2026-12-06：:mc 视图静默化 + 跨平台死亡瞬退
 
 > 来自简幻欢实机反馈的 P0。按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行并入正式版本号。
