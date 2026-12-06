@@ -253,7 +253,7 @@ console.log('\n— V3.5.8 启动方式（cli.js）—');
         assert.ok(/!ownServerOp\) \{\n            startFollow/.test(cli), 'startFollow 未检查 ownServerOp');
     });
     check('服务器停止后自动退出跟踪，REPL 退出时清理定时器', () => {
-        assert.ok(/服务器已停止，已退出 :mc 日志跟踪，回到 :wow 视图/.test(cli), '缺少退出跟踪提示');
+        assert.ok(/⏹ 服务器已停止（或崩溃），已返回主视图。/.test(cli), '缺少退出跟踪提示');
         // P0（多实例监听泄漏绞杀）：定时器清理升级为统一入口 clearAllReplTimers()，
         // close 回调在最前面无条件调用它（覆盖 lease.released 提前 return 分支）——
         // 比逐条 clearInterval 更彻底。断言随之升级：

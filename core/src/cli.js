@@ -2756,7 +2756,7 @@ async function startRepl(options = {}) {
         following = false;
     };
 
-    const stopFollow = (reason) => {
+    const stopFollow = (reason, opts = {}) => {
         if (timerReg) timerReg.clearScope(SCOPE_FOLLOW);
         if (followTimer) { clearInterval(followTimer); followTimer = null; }
         // 服务器退出：把 REPL 从 :mc 切回 :wow。提示符由 view_state 的 onChange
@@ -2764,10 +2764,22 @@ async function startRepl(options = {}) {
         // rl.prompt(true) 据此重绘——故必须先 setView 再 printLine，顺序不可颠倒。
         // 三重守卫：following=本次跟踪建立的 MC 视图；!ownServerOp=本终端自己开服
         // 的控制台不归本逻辑管；currentView()==='mc'=用户已手动切走时不强行拽回。
+        const wasFollowing = following;
         if (following && !ownServerOp && currentView() === 'mc') {
             setView('WOW', 'follow:server-exit');
         }
-        if (following && reason) printLine(reason);
+        // P0（死亡瞬退）：确证死亡时先清屏再重绘 :wow，杜绝「进程死了界面还在等日志」。
+        // clearScreen 走 TUI 兼容实现；清屏后 printLine 重绘提示符与最后一行提示。
+        if (wasFollowing && opts.serverDead) {
+            try {
+                const inter = load('./interactive');
+                if (inter && typeof inter.clearScreen === 'function') inter.clearScreen();
+                else process.stdout.write('\x1Bc');
+            } catch (e) {
+                try { process.stdout.write('\x1Bc'); } catch (e2) { /* 忽略 */ }
+            }
+        }
+        if (wasFollowing && reason) printLine(reason);
         following = false;
     };
 
@@ -2798,36 +2810,37 @@ async function startRepl(options = {}) {
         }
         printLine(notice);
         printLine('   💡 继续输入 wow 指令不受影响；服务器停止后自动退出跟踪。');
-        // ── P0（Windows 跨进程假死修复）：判活改为「双证据 + 连续确认」 ──
-        // 旧逻辑每 3s 单次 sm.isRunning()（Windows tasklist），一超时就 stopFollow——
-        // MC 刚输出 Done 时负载最高，tasklist 超时即把仍在跑的服务器误判为已停止。
-        // 新逻辑由 alive_probe 统一处理：PID 文件判活 + Web /api/status 复核，
-        // 连续 3 次确证死亡才判停；探测中/异常/不确定一律保守视为存活。
+        // ── P0（:mc 静默化 + 跨平台死亡瞬退）：三态探活 + 确证即退 ──
+        // 探活统一走 process_alive.isProcessAlive（Windows tasklist / POSIX kill(pid,0)）：
+        //   true=确证存活 / false=确证死亡 / null=不确定（超时/异常，绝不判死）。
+        // alive_probe 的 tracker 保留连续确认机制作通用底座，但这里把 deathThreshold
+        // 设为 1 —— 因为底层已是三态，唯一会累计死亡的就是「确证死亡 false」，
+        // 超时返回 null 根本不会计数。故 threshold=1 = 确证即瞬退，且不会被误踢。
+        // Web /api/status 复核仍保留：PID 说死但面板说在跑 → 以面板为准。
         const aliveProbe = load('./alive_probe');
         const liveness = aliveProbe && typeof aliveProbe.createLivenessTracker === 'function'
-            ? aliveProbe.createLivenessTracker(sm, { deathThreshold: 3 })
+            ? aliveProbe.createLivenessTracker(sm, { deathThreshold: 1 })
             : (() => {
-                // 降级兜底：探测器不可用时仍要求连续确认，绝不单次判停
-                let deaths = 0;
+                // 降级兜底：无探测器时用三态原语，确证死亡才退，不确定保守存活
+                const pa = load('./process_alive');
                 return {
                     tick() {
-                        let alive = true;
-                        try { alive = sm && sm.isRunning() !== false; } catch (e) { /* 保守视为存活 */ }
-                        deaths = alive ? 0 : deaths + 1;
-                        return { certainDead: deaths >= 3 };
+                        let dead = false;
+                        try {
+                            const pid = sm && typeof sm._readPid === 'function' ? sm._readPid() : null;
+                            dead = pa ? pa.isProcessDead(pid) : false;
+                        } catch (e) { dead = false; }
+                        return { certainDead: dead };
                     }
                 };
             })();
-        const LIVENESS_EVERY = 6;             // 每 6 tick（约 3s）探测一次
-        const SILENCE_NOTICE_TICKS = 20;      // 静默 10s 后首次提示
-        const SILENCE_NOTICE_REPEAT = 60;     // 之后每 30s 复述一次，避免刷屏
+        const LIVENESS_EVERY = 6;             // 每 6 tick（约 3s）探测一次；确证死亡即瞬退
         let livenessTick = 0;
-        let silenceTicks = 0;
         followTimer = setInterval(() => {
             if (++livenessTick % LIVENESS_EVERY === 0) {
-                // 只有连续确证进程已死，才允许打印退出提示并离开 :mc
+                // 三态探活确证死亡（deathThreshold=1）→ 立刻中断跟随、清屏重绘 :wow
                 if (liveness.tick().certainDead) {
-                    stopFollow('⏹ 服务器已停止，已退出 :mc 日志跟踪，回到 :wow 视图。');
+                    stopFollow('⏹ 服务器已停止（或崩溃），已返回主视图。', { serverDead: true });
                     return;
                 }
             }
@@ -2835,15 +2848,10 @@ async function startRepl(options = {}) {
             try { st = fs.statSync(logFile); } catch (e) { return; }
             if (st.size < followOffset) followOffset = 0;  // 日志被重写（重启）
             if (st.size <= followOffset) {
-                // 日志静默 ≠ 服务器停止。进程存活时只显示状态提示，绝不退出 :mc。
-                silenceTicks++;
-                if (silenceTicks === SILENCE_NOTICE_TICKS ||
-                    (silenceTicks > SILENCE_NOTICE_TICKS && silenceTicks % SILENCE_NOTICE_REPEAT === 0)) {
-                    printLine('\x1b[90m⏳ 暂无新日志，服务器运行中...（进程存活中）\x1b[39m');
-                }
+                // P0（静默化）：日志静默但进程存活 → 保持静默，光标停在提示符前。
+                // 「没有消息就是好消息」，绝不打印任何「进程存活中」提示刷屏。
                 return;
             }
-            silenceTicks = 0;
             let fd;
             try {
                 fd = fs.openSync(logFile, 'r');

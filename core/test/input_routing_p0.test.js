@@ -100,12 +100,13 @@ check('M→L 传 fromMenu，L 模式日志隔离（默认仍不自动跟随）',
     const def = cliSrc.match(/const startFollow = \(notice, force = false\) => \{[\s\S]{0,260}?if \(!autoFollowAllowed && !force\) return;/);
     assert.ok(def, 'startFollow 默认未对 fromMenu 提前返回（或缺少 force 参数）');
 });
-check('stopFollow 服务器退出后切回 :wow（带 view/ownServerOp 守卫）', () => {
-    const m = cliSrc.match(/const stopFollow = \(reason\) => \{[\s\S]{0,800}?following = false;/);
+check('stopFollow 服务器退出后切回 :wow（带 view/ownServerOp 守卫 + 清屏重绘）', () => {
+    const m = cliSrc.match(/const stopFollow = \(reason, opts = \{\}\) => \{[\s\S]{0,2000}?following = false;/);
     assert.ok(m, '未找到 stopFollow');
     assert.ok(/setView\('WOW', 'follow:server-exit'\)/.test(m[0]), '退出跟踪未切回 :wow');
-    assert.ok(/!ownServerOp[\s\S]{0,140}?currentView\(\) === 'mc'/.test(m[0]), '缺少 ownServerOp/MC 视图守卫');
-    assert.ok(/服务器已停止，已退出 :mc 日志跟踪，回到 :wow 视图/.test(cliSrc), '退出文案未提示回到 :wow');
+    assert.ok(/!ownServerOp[\s\S]{0,200}?currentView\(\) === 'mc'/.test(m[0]), '缺少 ownServerOp/MC 视图守卫');
+    assert.ok(/opts\.serverDead/.test(m[0]), '缺少 serverDead 清屏重绘分支');
+    assert.ok(/⏹ 服务器已停止（或崩溃），已返回主视图。/.test(cliSrc), '退出文案未提示返回主视图');
 });
 
 console.log('\n— P0-1 server.js 静态守卫 —');

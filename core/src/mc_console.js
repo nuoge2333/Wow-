@@ -109,26 +109,8 @@ function isExitCommand(line) {
     return EXIT_WORDS.has(String(line == null ? '' : line).trim().toLowerCase());
 }
 
-/**
- * 日志静默但服务器仍在运行时的状态提示。
- * 只提示，绝不退出 :mc；刷提示前保存用户半行、刷完回填，不吞字。
- */
-function printSilenceNotice(rl) {
-    const savedLine = (rl && typeof rl.line === 'string') ? rl.line : '';
-    const savedCursor = (rl && typeof rl.cursor === 'number') ? rl.cursor : savedLine.length;
-    if (rl && rl.clearLine) { try { rl.clearLine(0); } catch (e) { /* 忽略 */ } }
-    process.stdout.write('\x1b[90m⏳ 暂无新日志，服务器运行中...（进程存活中）\x1b[39m\n');
-    if (rl && rl.prompt) { try { rl.prompt(true); } catch (e) { /* 忽略 */ } }
-    if (savedLine && rl && rl.write) {
-        try {
-            rl.write(savedLine);
-            const back = Math.max(0, savedLine.length - savedCursor);
-            for (let i = 0; i < back && rl.write; i++) {
-                try { rl.write(null, { name: 'left' }); } catch (e) { break; }
-            }
-        } catch (e) { /* 忽略 */ }
-    }
-}
+// P0（:mc 静默化）：日志静默但进程存活时保持静默，光标停在提示符前即可。
+// 「没有消息就是好消息」——已彻底移除原 printSilenceNotice 刷屏逻辑。
 
 class McConsole {
     constructor() {
@@ -141,12 +123,13 @@ class McConsole {
         this.lastSize = 0;
         this.closed = false;
         this._livenessTick = 0;
-        this._silenceTicks = 0;
         this._fallbackDeaths = 0;
-        // P0（Windows 假死修复）：跨进程判活统一走 alive_probe——
-        // PID + Web /api/status 双证据、连续 3 次确证才判停，异常保守视为存活。
+        // P0（:mc 静默化 + 死亡瞬退）：跨进程判活走 alive_probe 三态探活——
+        // Windows tasklist / POSIX kill(pid,0)：true=确证存活 false=确证死亡
+        // null=不确定（超时/异常，保守视为存活）。底层已区分「确证」与「不确定」，
+        // 故 deathThreshold=1 = 确证死亡即瞬退，且不会被单次超时误踢。
         this._liveness = (aliveProbe && typeof aliveProbe.createLivenessTracker === 'function')
-            ? aliveProbe.createLivenessTracker(this.server, { deathThreshold: 3 })
+            ? aliveProbe.createLivenessTracker(this.server, { deathThreshold: 1 })
             : null;
         this._finish = null; // attach() 内 finish 的引用，供 _follow() 检测退出后优雅离开
     }
@@ -271,17 +254,25 @@ class McConsole {
             if (this._liveness) {
                 certainDead = this._liveness.tick().certainDead;
             } else {
-                // 降级兜底：探测器不可用时仍连续确认，绝不单次判停
-                let alive = true;
-                try { alive = this.server.isRunning() !== false; } catch (e) { /* 保守视为存活 */ }
-                this._fallbackDeaths = alive ? 0 : this._fallbackDeaths + 1;
-                certainDead = this._fallbackDeaths >= 3;
+                // 降级兜底：探测器不可用时用三态原语，确证死亡才退，不确定保守存活
+                const pa = (() => { try { return require('./process_alive'); } catch (e) { return null; } })();
+                let pid = null;
+                try { pid = this.server && typeof this.server._readPid === 'function' ? this.server._readPid() : null; } catch (e) { /* 忽略 */ }
+                certainDead = pa ? pa.isProcessDead(pid) : false;
             }
             if (certainDead) {
                 const rl = this.lease && this.lease.rl;
                 // 先清掉用户半行，避免提示被拼到输入行尾
                 if (rl && rl.clearLine) { try { rl.clearLine(0); } catch (e) { /* 忽略 */ } }
-                console.log('\n⏹ 检测到服务器已退出，正在离开 :mc 控制台（服务器进程已结束）。');
+                // P0（死亡瞬退）：清屏后打印最后一行提示并重绘 :wow 界面
+                try {
+                    const inter = require('./interactive');
+                    if (inter && typeof inter.clearScreen === 'function') inter.clearScreen();
+                    else process.stdout.write('\x1Bc');
+                } catch (e) {
+                    try { process.stdout.write('\x1Bc'); } catch (e2) { /* 忽略 */ }
+                }
+                console.log('⏹ 服务器已停止（或崩溃），已返回主视图。');
                 if (this._finish) void this._finish('mc.console:server-exit');
                 return;
             }
@@ -292,13 +283,9 @@ class McConsole {
         if (size <= this.lastSize) {
             // 日志轮转 / 截断：重置基线，避免下次读出整段旧内容
             if (size < this.lastSize) this.lastSize = size;
-            // 日志静默 ≠ 服务器停止：进程存活时仅显示状态提示，绝不退出 :mc
-            if (++this._silenceTicks === 40) {   // 300ms × 40 ≈ 12s
-                printSilenceNotice(this.lease && this.lease.rl);
-            }
+            // P0（静默化）：日志静默但进程存活 → 保持静默，不打印任何「存活中」提示。
             return;
         }
-        this._silenceTicks = 0;
         const chunk = readRange(this.logFile, this.lastSize, size);
         this.lastSize = size;
         if (!chunk) return;

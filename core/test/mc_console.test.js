@@ -69,18 +69,19 @@ try {
 
 console.log('\n— _follow 存活检测（静态守卫）—');
 const mcSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'mc_console.js'), 'utf8');
-check('_follow 降频检测 isRunning 并优雅离开', () => {
+check('_follow 降频检测 + 三态确证死亡 + 优雅离开', () => {
     if (!/LIVENESS_CHECK_EVERY = 10/.test(mcSrc)) throw new Error('未定义降频常量');
     if (!/_livenessTick % LIVENESS_CHECK_EVERY/.test(mcSrc)) throw new Error('_follow 未降频检测');
-    if (!/this\.server\.isRunning\(\)/.test(mcSrc)) throw new Error('未用 isRunning 判存活');
+    if (!/this\._liveness\.tick\(\)\.certainDead/.test(mcSrc)) throw new Error('未按三态确证死亡判停');
     if (!/this\._finish\('mc\.console:server-exit'\)/.test(mcSrc)) throw new Error('未触发优雅离开');
 });
-check('存活检测刻意不用心跳，避免「在跑但无中继」误踢', () => {
-    // _follow 检测块应走 alive_probe 连续确证，不应出现 isConsoleRelayAlive
-    const m = mcSrc.match(/_livenessTick % LIVENESS_CHECK_EVERY[\s\S]{0,1200}?_finish\('mc\.console:server-exit'\)/);
+check('存活检测刻意不用心跳，确证死亡即瞬退且清屏重绘', () => {
+    const m = mcSrc.match(/_livenessTick % LIVENESS_CHECK_EVERY[\s\S]{0,1800}?_finish\('mc\.console:server-exit'\)/);
     if (!m) throw new Error('未找到存活检测块');
     if (/isConsoleRelayAlive/.test(m[0])) throw new Error('存活检测不应使用心跳（会误踢无中继场景）');
-    if (!/certainDead/.test(m[0])) throw new Error('存活检测未用连续确证 certainDead（单次探测超时会误踢）');
+    if (!/certainDead/.test(m[0])) throw new Error('存活检测未用 certainDead 确证死亡');
+    if (!/clearScreen/.test(m[0])) throw new Error('死亡瞬退未清屏重绘 :wow');
+    if (!/已返回主视图/.test(m[0])) throw new Error('死亡瞬退缺统一提示');
 });
 
 console.log(`\n结果：通过 ${passed}，失败 ${failed}`);

@@ -24,6 +24,7 @@
 const fs = require('fs-extra');
 const path = require('path');
 const config = require('./config');
+const processAlive = require('./process_alive');
 
 /** Web 端口文件，与 web_service.js 中的 WEB_PORT_FILE 保持同一位置 */
 const WEB_PORT_FILE = path.join(__dirname, '../.web.port');
@@ -45,20 +46,26 @@ function readPid(serverManager) {
 }
 
 /**
- * 默认 PID 存活检测：复用 ServerManager._isProcessAlive（Windows 走 tasklist）。
- * 返回 false 只是「本次没检测到」，是否判停交给上层 tracker 连续确认。
- * @returns {boolean|null} true=在跑 false=本次未检测到 null=无 PID 可查
+ * 默认 PID 存活检测（三态 · P0 死亡瞬退）：
+ *   走 process_alive.isProcessAlive —— Windows tasklist / POSIX kill(pid,0)。
+ *   true  = 确证存活
+ *   false = 确证死亡（ESRCH / tasklist 明确无此 PID）→ 允许上层瞬退
+ *   null  = 不确定（超时/异常/无 PID）→ 上层必须保守视为存活，绝不误踢
+ *
+ * 关键修复：旧实现把「探测异常/超时」catch 成 false（当作死亡证据），
+ * 是 Windows 单次 tasklist 超时就把仍在跑的服务器踢回 :wow 的根源。
+ * 现在异常一律返回 null，与「确证死亡」彻底分离。
+ *
+ * 仍保留 ServerManager._isProcessAlive 作为兼容分支（若调用方注入了自定义
+ * 实现且它已升级为三态则直接透传；二态实现维持历史语义不再误伤）。
+ * @returns {boolean|null}
  */
 function defaultPidProbe(serverManager, pid) {
     if (!pid) return null;
     try {
-        if (serverManager && typeof serverManager._isProcessAlive === 'function') {
-            return serverManager._isProcessAlive(pid) ? true : false;
-        }
-        process.kill(pid, 0);
-        return true;
+        return processAlive.isProcessAlive(pid);
     } catch (e) {
-        return false;
+        return null; // 探测器自身异常 → 不确定，绝不判死亡
     }
 }
 

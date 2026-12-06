@@ -127,6 +127,27 @@
 
 ---
 
+## [未发版修复] — 2026-12-06：:mc 视图静默化 + 跨平台死亡瞬退
+
+> 来自简幻欢实机反馈的 P0。按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行并入正式版本号。
+> 本次只提交 + 双端推送，不升版本号、不打 tag、不发 Release。
+
+- **废除存活提示刷屏**：删除三处「⏳ 暂无新日志，进程存活中 / 正在加载模组」提示——
+  `cli.js` 的 `startFollow`、`mc_console.js` 的 `printSilenceNotice`、`server.js` 的 `_mcSilenceTimer`。
+  日志静默但进程存活时终端保持静默，光标停在提示符前（「没有消息就是好消息」）。
+- **死亡瞬退 + 清屏重绘 :wow**：只要底层确证进程已死（正常退出或崩溃），`:mc` 立刻中断日志轮询、
+  打印 `⏹ 服务器已停止（或崩溃），已返回主视图。`，并清屏重绘 :wow 界面。三处路径统一：
+  - 同进程（REPL `server start`）：`child.on('exit')` 真实事件，交互模式 exit 时清屏重绘；
+  - 跨进程（Web 启服 → CLI 跟随、`wow :mc`）：`stopFollow`/`_follow` 确证死亡即退。
+- **跨平台精准查杀**：新增 `core/src/process_alive.js`，提供三态 `isProcessAlive(pid)`——
+  Linux/macOS 用 `process.kill(pid,0)`（辅以 `/proc/<pid>` 交叉确认），Windows 用
+  `tasklist /FI "PID eq <pid>"`。三态语义：`true`=确证存活 / `false`=确证死亡 /
+  `null`=不确定（超时/异常，**绝不判死**）。禁用 `tail -f`/`fs.watch`/日志静默作为存活依据。
+  `alive_probe` 默认 PID 探测改用三态原语，`deathThreshold` 降为 1——因底层已区分「确证/不确定」，
+  确证死亡即瞬退，且单次 tasklist 超时（返回 null）不会误踢仍在运行的服务器。
+- **测试**：三态探活单测、死亡瞬退运行时 E2E（真实子进程存活→死亡翻转），更新 6 处静态守卫测试。
+  全量 `npm test` 101 文件全绿。
+
 ## [未发版修复] — 2026-12-05：鉴权过期 P0 + Modrinth 镜像加速 + 上传进度条
 
 > 三项 P0 来自简幻欢实机反馈。按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行时并入正式版本号。

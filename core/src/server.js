@@ -1666,23 +1666,11 @@ class ServerManager {
             };
             process.once('SIGINT', this._sigintHandler);
 
-            // V3.8.2：:mc 防假死监视。唯一退出依据是「MC 子进程真正退出」或用户主动
-            // 输入退出指令；绝不靠「多久没读到日志」判定退出。这里只是进程存活但日志
-            // 静默时（加载模组 / 等待输出）原地打印灰色提示，证明没有卡死，然后继续挂起。
+            // P0（:mc 静默化）：唯一退出依据是 child.on('exit') 真实事件或用户主动
+            // 输入退出指令；绝不靠「多久没读到日志」判定退出。进程存活但日志静默时
+            // （加载模组 / 等待输出）保持静默——「没有消息就是好消息」，不再刷
+            // 「⏳ 正在加载模组/等待服务器输出」提示。原 _mcSilenceTimer 已移除。
             this._lastLogAt = Date.now();
-            // P0（多实例监听泄漏绞杀）：同一实例内重复 start 时先清旧心跳，
-            // 保证任何时刻最多只有一个 _mcSilenceTimer 在刷「等待输出」提示。
-            timerRegistry.clearScope(SILENCE_TIMER_SCOPE);
-            this._mcSilenceTimer = setInterval(() => {
-                if (this._mode !== 'mc') return;                 // 只在实际停在 :mc 实时日志时提示
-                if (!this.process || this.process.killed) return;
-                if (!this.isRunning()) return;                   // 进程真退了交给 exit 处理
-                if (Date.now() - (this._lastLogAt || 0) > 10000) {
-                    console.log('\x1b[90m⏳ 正在加载模组/等待服务器输出...（进程存活中）\x1b[39m');
-                }
-            }, 10000);
-            timerRegistry.track(SILENCE_TIMER_SCOPE, this._mcSilenceTimer);
-            if (this._mcSilenceTimer.unref) this._mcSilenceTimer.unref();
         } else {
             // 非交互模式（Web 面板 / Docker）：
             // **不能**把 stdio 直接设成 logStream——那样 Node 会把
@@ -1763,6 +1751,17 @@ class ServerManager {
             const isManualStop = this.intendedShutdown === true
                 || this._stopRequested === true || manualFlag;
             this._isManualStop = isManualStop;
+            // P0（死亡瞬退 + 清屏重绘 :wow）：同进程模式唯一退出依据是上面的真实
+            // child.on('exit')。交互视图（:mc）下进程一死就清屏，随后打印停止提示，
+            // 控制权交回 REPL 时在一个干净的画面上重绘 wow> 提示符——杜绝
+            // 「进程死了界面还在等日志」。非交互（Web/Docker）不清屏，避免污染日志。
+            if (isInteractive) {
+                try {
+                    require('./interactive').clearScreen();
+                } catch (e) {
+                    try { process.stdout.write('\x1Bc'); } catch (e2) { /* 忽略 */ }
+                }
+            }
             if (isManualStop) {
                 console.log('✅ 服务器已停止');
                 logger.info(`Minecraft 进程已正常停止（退出码 ${code}）`);
@@ -1772,6 +1771,9 @@ class ServerManager {
                 logger.markCrash();
                 // 强制本地初级诊断（纯本地正则 + 模组扫描，不联网）。
                 this._diagnoseCrash(code);
+            }
+            if (isInteractive) {
+                console.log('⏹ 服务器已停止（或崩溃），已返回主视图。');
             }
             this._stopRequested = false;
             this.intendedShutdown = false;

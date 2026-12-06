@@ -149,12 +149,14 @@ check('_enterReplFromConsole 的 finish 摘 line/SIGINT', () => {
     if (!/removeAllListeners\('line'\)/.test(m[0])) throw new Error('finish 未摘 line 监听');
 });
 
-check('_mcSilenceTimer 登记 scope 且重建前先清', () => {
-    if (!/timerRegistry\.track\(SILENCE_TIMER_SCOPE, this\._mcSilenceTimer\)/.test(srv)) {
-        throw new Error('_mcSilenceTimer 未登记');
+check('_mcSilenceTimer 已移除（无存活提示刷屏），清理保留为防御性', () => {
+    // P0（:mc 静默化）：原每 10s 刷「正在加载模组/等待服务器输出」的定时器已删除。
+    if (/setInterval\(\(\) => \{[\s\S]{0,400}?正在加载模组\|进程存活中/.test(srv)) {
+        throw new Error('仍存在静默刷屏定时器');
     }
+    // 防御性清理仍保留（exit 时 clearScope），避免历史残留句柄
     if (!/timerRegistry\.clearScope\(SILENCE_TIMER_SCOPE\)/.test(srv)) {
-        throw new Error('_mcSilenceTimer 重建前未清旧');
+        throw new Error('SILENCE_TIMER_SCOPE 防御性清理缺失');
     }
 });
 
