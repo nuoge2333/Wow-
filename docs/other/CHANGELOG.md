@@ -127,6 +127,27 @@
 
 ---
 
+## [未发版修复] — 2026-12-06：Web 压缩/解压加入任务队列 + 工具箱外置登录配置
+
+> 按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行并入正式版本号。
+> 本次只提交 + 双端推送，不升版本号、不打 tag、不发 Release。
+
+- **压缩/解压进入异步任务队列**：新增 `core/src/archive_task.js`——进程内调用 `FileManager.compress/extract`
+  （含 Zip Slip 四道防线），写入 `download_queue` 并经 `WebTask.bus` 广播阶段进度。
+  - 解压上传走 XHR `upload.onprogress` 给真实上传百分比（0~100%），失败明确提示「上传失败，请检查网络或重试」；
+    上传完成后把解压交给任务队列，处理进度到「下载队列」页查看。
+  - 打包把当前激活方案压缩为 `<名称>.zip`，作为 `archive pack` 任务入队。
+  - `command_policy.js` 放行 `archive` 命名空间；`web_service.js` 的 `/api/tasks/run` 对 `archive pack/extract` 分流。
+- **前端入口迁移**：`down.html` 新增「🗜️ 压缩包」Tab（上传区 + 进度条 + 解压/打包按钮），
+  提交后自动跳「下载队列」复用现有进度条渲染；`tool.html` 移除旧「压缩包处理」卡片（假进度 + 同步 /api/exec）。
+- **工具箱新增外置登录配置**：`tool.html` 用 `auth.enable / auth.server / auth.javaagent` 三个字段，
+  经 `/api/config/batch` 保存、`/api/config` 读取；留空验证服务器走 Mojang 官方，留空 javaagent 由 wow 自动下载。
+- **双副本**：`web/` 与 `themes/default/` 的 `down.html`、`tool.html` 逐字节同步。
+- **测试**：新增 `archive_queue.test.js`（含真实压缩/解压往返 + 路径穿越防御 + 接线），
+  更新 `upload_progress.test.js`（tool.html 断言改为 down.html 压缩包 + 外置登录）；全量 103 文件通过。
+
+---
+
 ## [未发版修复] — 2026-12-06（V2 补丁）：JVM 参数底层统一防呆
 
 > 来自实机反馈的 P0 V2 补丁。按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行并入正式版本号。

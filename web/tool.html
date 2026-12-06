@@ -92,33 +92,6 @@
             cursor: not-allowed;
         }
 
-        .file-upload-area {
-            border: 2px dashed #1a2332;
-            border-radius: 6px;
-            padding: 20px;
-            text-align: center;
-            color: #667788;
-            cursor: pointer;
-            transition: border-color 0.2s, background 0.2s;
-            margin-bottom: 12px;
-        }
-        .file-upload-area:hover {
-            border-color: #4CAF50;
-            background: #0f1a2f;
-        }
-        .file-upload-area.dragover {
-            border-color: #4CAF50;
-            background: #1a2332;
-        }
-        .file-upload-area input[type="file"] {
-            display: none;
-        }
-        .file-upload-area .icon {
-            font-size: 32px;
-            display: block;
-            margin-bottom: 4px;
-        }
-
         .log-preview {
             background: #0a0f18;
             border-radius: 6px;
@@ -297,28 +270,36 @@
                 <div class="progress-bar" id="ai-progress"><div class="fill" id="ai-progress-fill"></div></div>
             </div>
 
-            <!-- ===== 压缩包处理 ===== -->
+            <!-- ===== 外置登录配置（V3.9.1+：从原压缩包处理卡片改造） ===== -->
             <div class="tool-card">
                 <div class="title">
-                    📦 压缩包处理
-                    <span class="badge">ZIP / TAR</span>
+                    🔐 外置登录配置
+                    <span class="badge">authlib-injector</span>
                 </div>
-                <div class="desc">上传压缩包解压，或打包指定目录为压缩包。</div>
-                <div class="file-upload-area" id="upload-area">
-                    <span class="icon">📁</span>
-                    <div>点击或拖拽上传压缩包</div>
-                    <div style="font-size:12px;color:#556677;">支持 .zip, .tar.gz, .tgz</div>
-                    <input type="file" id="file-input" accept=".zip,.tar.gz,.tgz" />
+                <div class="desc">配置外置登录（皮肤站），让玩家用第三方账号进入服务器。留空验证服务器则使用 Mojang 官方正版验证。</div>
+                <table class="mail-config-table">
+                    <tr>
+                        <td>启用验证</td>
+                        <td><label style="cursor:pointer;"><input type="checkbox" id="auth-enable" style="vertical-align:middle;" /> <span id="auth-enable-text" class="null-value">未启用</span></label></td>
+                    </tr>
+                    <tr><td>验证服务器</td><td id="auth-server-view" class="null-value">Mojang 官方</td></tr>
+                    <tr><td>authlib-injector</td><td id="auth-agent-view" class="null-value">未配置</td></tr>
+                </table>
+                <div class="form-group" style="margin:12px 0 6px;">
+                    <label style="display:block;font-size:13px;color:#8899aa;margin-bottom:4px;">验证服务器地址</label>
+                    <input type="text" id="auth-server" placeholder="https://littleskin.cn/api/yggdrasil" />
                 </div>
-                <div class="status-row">
-                    <span>当前操作</span>
-                    <span class="value" id="compress-status">就绪</span>
+                <div class="form-group" style="margin:8px 0;">
+                    <label style="display:block;font-size:13px;color:#8899aa;margin-bottom:4px;">authlib-injector 路径</label>
+                    <input type="text" id="auth-javaagent" placeholder="留空则由 wow 自动下载" />
                 </div>
                 <div class="btn-group">
-                    <button class="btn btn-success" id="extract-btn">📂 解压到当前方案</button>
-                    <button class="btn btn-warning" id="pack-btn">📦 打包当前方案</button>
+                    <button class="btn btn-primary" id="auth-save-btn">💾 保存配置</button>
+                    <button class="btn btn-secondary" id="auth-refresh-btn">🔄 刷新</button>
                 </div>
-                <div class="progress-bar" id="compress-progress"><div class="fill" id="compress-progress-fill"></div></div>
+                <div class="mail-config-table" style="margin-top:10px;border-top:1px solid #1a2332;padding-top:8px;">
+                    <tr><td>提示</td><td style="text-align:left;color:#8fa3c0;font-size:12px;line-height:1.6;">压缩包处理（解压 / 打包）已迁至「下载管理 → 🗜️ 压缩包」，并以任务队列形式运行、带进度条。</td></tr>
+                </div>
             </div>
         </div>
 
@@ -373,13 +354,15 @@
             const aiProgress = document.getElementById('ai-progress');
             const aiProgressFill = document.getElementById('ai-progress-fill');
 
-            const uploadArea = document.getElementById('upload-area');
-            const fileInput = document.getElementById('file-input');
-            const compressStatus = document.getElementById('compress-status');
-            const extractBtn = document.getElementById('extract-btn');
-            const packBtn = document.getElementById('pack-btn');
-            const compressProgress = document.getElementById('compress-progress');
-            const compressProgressFill = document.getElementById('compress-progress-fill');
+            // V3.9.1+：外置登录配置（原压缩包处理已迁至 down.html）
+            const authEnable = document.getElementById('auth-enable');
+            const authEnableText = document.getElementById('auth-enable-text');
+            const authServerView = document.getElementById('auth-server-view');
+            const authAgentView = document.getElementById('auth-agent-view');
+            const authServer = document.getElementById('auth-server');
+            const authJavaagent = document.getElementById('auth-javaagent');
+            const authSaveBtn = document.getElementById('auth-save-btn');
+            const authRefreshBtn = document.getElementById('auth-refresh-btn');
 
             const mailHost = document.getElementById('mail-host');
             const mailPort = document.getElementById('mail-port');
@@ -518,134 +501,51 @@
                 resultModal.classList.add('active');
             }
 
-            // ==================== 压缩包处理 ====================
-            let selectedFile = null;
-
-            uploadArea.addEventListener('click', () => fileInput.click());
-            uploadArea.addEventListener('dragover', (e) => {
-                e.preventDefault();
-                uploadArea.classList.add('dragover');
-            });
-            uploadArea.addEventListener('dragleave', () => {
-                uploadArea.classList.remove('dragover');
-            });
-            uploadArea.addEventListener('drop', (e) => {
-                e.preventDefault();
-                uploadArea.classList.remove('dragover');
-                if (e.dataTransfer.files.length > 0) {
-                    fileInput.files = e.dataTransfer.files;
-                    handleFileSelect(e.dataTransfer.files[0]);
-                }
-            });
-            fileInput.addEventListener('change', () => {
-                if (fileInput.files.length > 0) {
-                    handleFileSelect(fileInput.files[0]);
-                }
-            });
-
-            function handleFileSelect(file) {
-                const ext = file.name.split('.').pop().toLowerCase();
-                if (!['zip', 'gz', 'tgz'].includes(ext) && !file.name.endsWith('.tar.gz')) {
-                    showToast('不支持的文件格式，请上传 .zip, .tar.gz 或 .tgz', 'warning');
-                    fileInput.value = '';
-                    return;
-                }
-                selectedFile = file;
-                compressStatus.textContent = '已选择: ' + file.name;
-                compressStatus.style.color = '#4CAF50';
+            // ==================== 外置登录配置（V3.9.1+） ====================
+            function renderAuthConfig(auth) {
+                const enabled = !!(auth && auth.enable === true);
+                authEnable.checked = enabled;
+                authEnableText.textContent = enabled ? '已启用' : '未启用';
+                authEnableText.className = enabled ? 'value green' : 'null-value';
+                const server = (auth && auth.server) || '';
+                const agent = (auth && auth.javaagent) || '';
+                authServer.value = server;
+                authJavaagent.value = agent;
+                authServerView.textContent = server || 'Mojang 官方';
+                authServerView.className = server ? 'value' : 'null-value';
+                authAgentView.textContent = agent || '未配置（自动下载）';
+                authAgentView.className = agent ? 'value' : 'null-value';
             }
 
-            async function extractArchive() {
-                if (!selectedFile) {
-                    showToast('请先上传一个压缩包', 'warning');
-                    return;
-                }
-
-                extractBtn.disabled = true;
-                compressProgress.style.display = 'block';
-                compressProgressFill.style.width = '0%';
-                compressStatus.textContent = '上传中...';
-
+            async function loadAuthConfig() {
                 try {
-                    // V3.9.1：上传改用原生 XMLHttpRequest 的 upload.onprogress 实时反馈
-                    // 上传阶段占 0~50%，解压阶段 50~100%。网络中断明确提示，不再一直转圈。
-                    const formData = new FormData();
-                    formData.append('file', selectedFile);
-                    const uploadData = await new Promise((resolve, reject) => {
-                        const xhr = new XMLHttpRequest();
-                        xhr.open('POST', '/api/upload');
-                        xhr.setRequestHeader('Authorization', 'Bearer ' + token);
-                        xhr.upload.onprogress = (e) => {
-                            if (e.lengthComputable && e.total > 0) {
-                                const pct = Math.min(50, Math.round(e.loaded / e.total * 50));
-                                compressProgressFill.style.width = pct + '%';
-                                compressStatus.textContent = `上传中 ${Math.round(e.loaded / e.total * 100)}%`;
-                            }
-                        };
-                        xhr.onload = () => {
-                            if (xhr.status < 200 || xhr.status >= 300) {
-                                reject(new Error('上传失败，请检查网络或重试'));
-                                return;
-                            }
-                            try { resolve(JSON.parse(xhr.responseText)); }
-                            catch (err) { reject(new Error('服务器响应异常')); }
-                        };
-                        xhr.onerror = () => reject(new Error('上传失败，请检查网络或重试'));
-                        xhr.onabort = () => reject(new Error('上传失败，请检查网络或重试'));
-                        xhr.send(formData);
-                    });
-                    const filePath = uploadData.path;
-
-                    // 执行解压命令
-                    compressStatus.textContent = '解压中...';
-                    compressProgressFill.style.width = '50%';
-                    await apiExec('install', [filePath, '-o', './']);
-                    compressProgressFill.style.width = '100%';
-                    compressStatus.textContent = '✅ 解压完成';
-                    showToast('解压完成', 'success');
-                    selectedFile = null;
-                    fileInput.value = '';
-                    uploadArea.querySelector('div:not(.icon)').textContent = '点击或拖拽上传压缩包';
+                    const cfg = await apiGet('/api/config');
+                    renderAuthConfig(cfg && cfg.auth);
                 } catch (e) {
-                    compressStatus.textContent = '❌ 上传失败，请检查网络或重试';
-                    showToast(e.message || '上传失败，请检查网络或重试', 'error');
-                } finally {
-                    extractBtn.disabled = false;
-                    setTimeout(() => {
-                        compressProgress.style.display = 'none';
-                        compressProgressFill.style.width = '0%';
-                    }, 2000);
+                    console.warn('加载外置登录配置失败:', e);
                 }
             }
 
-            async function packCurrentScheme() {
-                packBtn.disabled = true;
-                compressProgress.style.display = 'block';
-                compressProgressFill.style.width = '0%';
-                compressStatus.textContent = '打包中...';
+            authEnable.addEventListener('change', () => {
+                authEnableText.textContent = authEnable.checked ? '已启用' : '未启用';
+                authEnableText.className = authEnable.checked ? 'value green' : 'null-value';
+            });
 
+            async function saveAuthConfig() {
+                authSaveBtn.disabled = true;
                 try {
-                    // 执行 pack 命令
-                    const name = prompt('请输入打包名称（不含扩展名）:', 'scheme_backup');
-                    if (!name) {
-                        compressStatus.textContent = '已取消';
-                        packBtn.disabled = false;
-                        return;
-                    }
-                    compressProgressFill.style.width = '30%';
-                    const result = await apiExec('pack generate', [name]);
-                    compressProgressFill.style.width = '100%';
-                    compressStatus.textContent = '✅ 打包完成';
-                    showToast(`打包完成: ${name}.zip`, 'success');
+                    const patch = {
+                        'auth.enable': authEnable.checked,
+                        'auth.server': authServer.value.trim() || null,
+                        'auth.javaagent': authJavaagent.value.trim() || null
+                    };
+                    await apiPost('/api/config/batch', { patch });
+                    showToast('外置登录配置已保存', 'success');
+                    await loadAuthConfig();
                 } catch (e) {
-                    compressStatus.textContent = '❌ 失败';
-                    showToast('打包失败: ' + e.message, 'error');
+                    showToast('保存失败: ' + e.message, 'error');
                 } finally {
-                    packBtn.disabled = false;
-                    setTimeout(() => {
-                        compressProgress.style.display = 'none';
-                        compressProgressFill.style.width = '0%';
-                    }, 2000);
+                    authSaveBtn.disabled = false;
                 }
             }
 
@@ -699,8 +599,8 @@
             // ==================== 事件绑定 ====================
             analyzeBtn.addEventListener('click', analyzeLog);
             refreshLogBtn.addEventListener('click', loadLogPreview);
-            extractBtn.addEventListener('click', extractArchive);
-            packBtn.addEventListener('click', packCurrentScheme);
+            authSaveBtn.addEventListener('click', saveAuthConfig);
+            authRefreshBtn.addEventListener('click', loadAuthConfig);
             testMailBtn.addEventListener('click', testMail);
             goMailSettings.addEventListener('click', () => {
                 // 发送消息到父框架，跳转到设置页面
@@ -718,6 +618,7 @@
             async function init() {
                 await loadLogPreview();
                 await updateAIStatus();
+                await loadAuthConfig();
                 await loadMailConfig();
             }
 
@@ -729,6 +630,7 @@
                 if (e.data.type === 'refresh-tools') {
                     loadLogPreview();
                     updateAIStatus();
+                    loadAuthConfig();
                     loadMailConfig();
                 }
             });

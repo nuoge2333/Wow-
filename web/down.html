@@ -308,6 +308,54 @@
             margin-top: 8px;
         }
 
+        /* ===== V3.9.1+：压缩包处理（上传 + 进度条） ===== */
+        .arc-upload {
+            border: 2px dashed #1a2332;
+            border-radius: 6px;
+            padding: 22px;
+            text-align: center;
+            color: #667788;
+            cursor: pointer;
+            transition: border-color 0.2s, background 0.2s;
+            margin-bottom: 12px;
+        }
+        .arc-upload:hover, .arc-upload.dragover {
+            border-color: #4CAF50;
+            background: #0f1a2f;
+        }
+        .arc-upload .icon { font-size: 30px; display: block; margin-bottom: 4px; }
+        .arc-upload input[type="file"] { display: none; }
+        .arc-progress {
+            height: 8px;
+            background: #16233a;
+            border-radius: 4px;
+            overflow: hidden;
+            margin: 10px 0;
+            display: none;
+        }
+        .arc-progress .bar {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, #2196F3, #4CAF50);
+            border-radius: 4px;
+            transition: width .2s ease;
+        }
+        .arc-status { font-size: 12px; color: #7d8ea3; min-height: 18px; }
+        .arc-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+        .arc-actions .btn {
+            padding: 9px 22px;
+            border: none;
+            border-radius: 6px;
+            font-size: 14px;
+            cursor: pointer;
+            color: #fff;
+        }
+        .arc-actions .btn:disabled { opacity: .5; cursor: not-allowed; }
+        .btn-extract { background: #2196F3; }
+        .btn-extract:hover { background: #1976D2; }
+        .btn-pack { background: #ff9800; }
+        .btn-pack:hover { background: #f57c00; }
+
         .queue-status {
             margin-top: 16px;
             padding: 12px 16px;
@@ -459,6 +507,7 @@
             <button class="tab-btn active" data-tab="mods">🔍 模组搜索</button>
             <button class="tab-btn" data-tab="plugins">🔌 插件搜索</button>
             <button class="tab-btn" data-tab="core">⬇️ 核心下载</button>
+            <button class="tab-btn" data-tab="archive">🗜️ 压缩包</button>
             <button class="tab-btn" data-tab="queue">📋 下载队列</button>
         </div>
 
@@ -583,6 +632,37 @@
                 <div class="hint">
                     💡 核心将下载到当前方案目录，并自动添加到 pool 供其他方案复用。
                     版本列表请参考各服务端官方文档。
+                </div>
+            </div>
+        </div>
+	<br>
+        <!-- ===== 压缩包 Tab（V3.9.1+：从工具箱迁入，进度走任务队列） ===== -->
+        <div class="tab-content" id="tab-archive">
+            <div class="core-form">
+                <div class="form-row">
+                    <div class="form-group" style="flex:2;min-width:260px;">
+                        <label>压缩包文件（上传后解压到当前激活方案根目录）</label>
+                        <div class="arc-upload" id="arc-upload-area">
+                            <span class="icon">📁</span>
+                            <div id="arc-upload-hint">点击或拖拽上传 .zip 压缩包</div>
+                            <div style="font-size:12px;color:#556677;margin-top:4px;">目前仅支持 .zip；解压带 Zip Slip 防御</div>
+                            <input type="file" id="arc-file-input" accept=".zip" />
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="arc-pack-name">打包名称（把当前方案压缩为 zip）</label>
+                        <input type="text" id="arc-pack-name" placeholder="scheme_backup" />
+                        <div class="arc-status" style="margin-top:8px;">压缩包输出到当前激活方案根目录。</div>
+                    </div>
+                </div>
+                <div class="arc-progress" id="arc-progress"><div class="bar" id="arc-progress-fill"></div></div>
+                <div class="arc-status" id="arc-status">就绪</div>
+                <div class="arc-actions">
+                    <button class="btn btn-extract" id="arc-extract-btn">📂 上传并解压</button>
+                    <button class="btn btn-pack" id="arc-pack-btn">🗜️ 打包当前方案</button>
+                </div>
+                <div class="hint">
+                    💡 上传进度在上方实时显示；解压 / 打包作为任务加入「下载队列」，处理阶段进度到队列页查看。作用于<i>当前激活方案</i>。
                 </div>
             </div>
         </div>
@@ -742,6 +822,16 @@
             const queueList = document.getElementById('queue-list');
             const queueStatus = document.getElementById('queue-status');
             const toastEl = document.getElementById('toast');
+            // V3.9.1+：压缩包处理
+            const arcUploadArea = document.getElementById('arc-upload-area');
+            const arcUploadHint = document.getElementById('arc-upload-hint');
+            const arcFileInput = document.getElementById('arc-file-input');
+            const arcPackName = document.getElementById('arc-pack-name');
+            const arcProgress = document.getElementById('arc-progress');
+            const arcProgressFill = document.getElementById('arc-progress-fill');
+            const arcStatus = document.getElementById('arc-status');
+            const arcExtractBtn = document.getElementById('arc-extract-btn');
+            const arcPackBtn = document.getElementById('arc-pack-btn');
 
             // ==================== Toast ====================
             let toastTimer = null;
@@ -1524,7 +1614,141 @@
                 }
             }
 
+            // ==================== 压缩包处理（V3.9.1+） ====================
+            let arcSelectedFile = null;
+
+            function arcResetUpload() {
+                arcSelectedFile = null;
+                arcFileInput.value = '';
+                arcUploadHint.textContent = '点击或拖拽上传 .zip 压缩包';
+            }
+
+            arcUploadArea.addEventListener('click', () => arcFileInput.click());
+            arcUploadArea.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                arcUploadArea.classList.add('dragover');
+            });
+            arcUploadArea.addEventListener('dragleave', () => {
+                arcUploadArea.classList.remove('dragover');
+            });
+            arcUploadArea.addEventListener('drop', (e) => {
+                e.preventDefault();
+                arcUploadArea.classList.remove('dragover');
+                if (e.dataTransfer.files.length > 0) {
+                    arcFileInput.files = e.dataTransfer.files;
+                    arcPickFile(e.dataTransfer.files[0]);
+                }
+            });
+            arcFileInput.addEventListener('change', () => {
+                if (arcFileInput.files.length > 0) arcPickFile(arcFileInput.files[0]);
+            });
+
+            function arcPickFile(file) {
+                if (!/\.zip$/i.test(file.name)) {
+                    showToast('仅支持 .zip 压缩包', 'warning');
+                    arcFileInput.value = '';
+                    return;
+                }
+                arcSelectedFile = file;
+                arcUploadHint.textContent = '已选择: ' + file.name;
+                arcStatus.textContent = '已选择: ' + file.name;
+            }
+
+            /**
+             * 上传压缩包：原生 XHR + upload.onprogress 真实进度。
+             * 上传阶段在本页显示 0~100%；上传成功后把「解压」交给任务队列，
+             * 后续处理进度到「下载队列」页查看。网络中断明确提示，不再转圈。
+             */
+            function uploadArchive(file) {
+                return new Promise((resolve, reject) => {
+                    const formData = new FormData();
+                    formData.append('file', file);
+                    const xhr = new XMLHttpRequest();
+                    xhr.open('POST', '/api/upload');
+                    xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+                    xhr.upload.onprogress = (e) => {
+                        if (e.lengthComputable && e.total > 0) {
+                            const pct = Math.min(100, Math.round(e.loaded / e.total * 100));
+                            arcProgressFill.style.width = pct + '%';
+                            arcStatus.textContent = `上传中 ${pct}%`;
+                        }
+                    };
+                    xhr.onload = () => {
+                        if (xhr.status < 200 || xhr.status >= 300) {
+                            reject(new Error('上传失败，请检查网络或重试'));
+                            return;
+                        }
+                        try {
+                            const data = JSON.parse(xhr.responseText);
+                            if (!data.success) {
+                                reject(new Error(data.error || '上传失败，请检查网络或重试'));
+                                return;
+                            }
+                            resolve(data);
+                        } catch (err) {
+                            reject(new Error('服务器响应异常'));
+                        }
+                    };
+                    xhr.onerror = () => reject(new Error('上传失败，请检查网络或重试'));
+                    xhr.onabort = () => reject(new Error('上传失败，请检查网络或重试'));
+                    xhr.send(formData);
+                });
+            }
+
+            async function extractArchiveQueued() {
+                if (!arcSelectedFile) {
+                    showToast('请先选择 .zip 压缩包', 'warning');
+                    return;
+                }
+                arcExtractBtn.disabled = true;
+                arcProgress.style.display = 'block';
+                arcProgressFill.style.width = '0%';
+
+                try {
+                    const uploadData = await uploadArchive(arcSelectedFile);
+                    const zipPath = Array.isArray(uploadData.files) && uploadData.files.length
+                        ? uploadData.files[0] : (uploadData.path || '');
+                    if (!zipPath) throw new Error('上传成功但未返回文件路径');
+
+                    arcStatus.textContent = '已上传，正在加入队列...';
+                    await apiTask('archive extract', [zipPath], `解压 ${arcSelectedFile.name}`, '压缩包');
+                    showToast('解压任务已加入队列', 'success');
+                    arcResetUpload();
+                    activateTab('queue');
+                    await loadTasks();
+                } catch (e) {
+                    arcStatus.textContent = '❌ ' + (e.message || '上传失败，请检查网络或重试');
+                    showToast(e.message || '上传失败，请检查网络或重试', 'error');
+                } finally {
+                    arcExtractBtn.disabled = false;
+                    setTimeout(() => {
+                        arcProgress.style.display = 'none';
+                        arcProgressFill.style.width = '0%';
+                    }, 1500);
+                }
+            }
+
+            async function packSchemeQueued() {
+                const name = (arcPackName.value || '').trim() || 'scheme_backup';
+                arcPackBtn.disabled = true;
+                arcStatus.textContent = '正在加入队列...';
+                try {
+                    await apiTask('archive pack', [name], `压缩 ${name}`, '压缩包');
+                    showToast('压缩任务已加入队列', 'success');
+                    arcStatus.textContent = '已加入队列';
+                    activateTab('queue');
+                    await loadTasks();
+                } catch (e) {
+                    arcStatus.textContent = '❌ 提交失败: ' + e.message;
+                    showToast('压缩任务提交失败: ' + e.message, 'error');
+                } finally {
+                    arcPackBtn.disabled = false;
+                }
+            }
+
             // ==================== 事件绑定 ====================
+            arcExtractBtn.addEventListener('click', extractArchiveQueued);
+            arcPackBtn.addEventListener('click', packSchemeQueued);
             modSearchBtn.addEventListener('click', () => searchContent('mods'));
             modSearchInput.addEventListener('keydown', (e) => {
                 if (e.key === 'Enter') searchContent('mods');

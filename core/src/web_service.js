@@ -1863,12 +1863,27 @@ function startWeb(options = {}) {
             return res.status(403).json({ success: false, error: policy.reason, code: 'POLICY_DENIED' });
         }
 
-        const r = WebTask.runTask({
-            command,
-            args,
-            name: sanitizeCommandText(body.name),
-            type: sanitizeCommandText(body.type) || '方案'
-        });
+        // V3.9.1+：压缩 / 解压走进程内 FileManager，写入同一任务队列并广播进度。
+        // 不 spawn CLI 子进程（FileManager.compress/extract 已是纯 Node 跨平台实现，
+        // 且带 Zip Slip 防御）；仅复用 download_queue + WebTask.bus 的队列/进度链路。
+        let r;
+        if (command === 'archive pack' || command === 'archive extract') {
+            const ArchiveTask = require('./archive_task');
+            r = ArchiveTask.runArchiveTask({
+                op: command === 'archive pack' ? 'pack' : 'extract',
+                name: args[0] || '',
+                scheme: sanitizeCommandText(body.scheme),
+                label: sanitizeCommandText(body.name),
+                type: sanitizeCommandText(body.type) || '压缩包'
+            });
+        } else {
+            r = WebTask.runTask({
+                command,
+                args,
+                name: sanitizeCommandText(body.name),
+                type: sanitizeCommandText(body.type) || '方案'
+            });
+        }
         if (!r.ok) {
             return res.status(400).json({ success: false, error: r.reason });
         }

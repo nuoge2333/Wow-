@@ -15,13 +15,15 @@
  *    mod list、install mod/core/plugin、theme list/info/install/switch/delete、
  *    extension list/info/install/remove、pack list/info/generate、
  *    set download.mirror、install <本地文件> -o ./、config 只读、
- *    logs analyze/report、mail *、lan *、down、pool *、web stop/status。
+ *    logs analyze/report、mail *、lan *、down、pool *、web stop/status、
+ *    archive pack/extract（V3.9.1+：下载页压缩/解压异步任务，进程内调用 FileManager）。
  *    以下被拒绝项均不在面板用途内。
  */
 
 const WOW_NAMESPACES = new Set([
     'server', 'scheme', 'mod', 'extension', 'theme', 'pack', 'config',
-    'set', 'mail', 'lan', 'down', 'pool', 'logs', 'web', 'install', 'init', 'help'
+    'set', 'mail', 'lan', 'down', 'pool', 'logs', 'web', 'install', 'init', 'help',
+    'archive'
 ]);
 
 /**
