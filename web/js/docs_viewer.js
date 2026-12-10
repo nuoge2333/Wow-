@@ -33,6 +33,13 @@
     let content = null;
     let toast = null;
     let toastTimer = null;
+    let resizer = null;
+    let navToggle = null;
+
+    // 桌面端目录宽度拖拽：范围 + localStorage 持久化键
+    const NAV_WIDTH_KEY = 'wow_docs_nav_width';
+    const NAV_MIN = 160;
+    const NAV_MAX = 460;
 
     // ============ 基础工具 ============
 
@@ -290,12 +297,99 @@
         }
     }
 
+    // ============ 目录宽度拖拽（桌面）与收起（手机） ============
+
+    function isMobile() {
+        return window.innerWidth <= 768;
+    }
+
+    /** 恢复桌面端保存过的目录宽度；手机端清除内联宽度交给 CSS 媒体查询 */
+    function restoreNavWidth() {
+        if (!nav) return;
+        if (isMobile()) {
+            nav.style.width = '';
+            return;
+        }
+        let w = 0;
+        try { w = parseInt(window.localStorage.getItem(NAV_WIDTH_KEY), 10); } catch (e) { /* 隐私模式 */ }
+        if (Number.isFinite(w) && w >= NAV_MIN && w <= NAV_MAX) {
+            nav.style.width = w + 'px';
+        }
+    }
+
+    function persistNavWidth(w) {
+        try { window.localStorage.setItem(NAV_WIDTH_KEY, String(Math.round(w))); }
+        catch (e) { /* 隐私模式下不持久化，不影响拖拽本身 */ }
+    }
+
+    /** 手机端目录收起 / 展开（桌面端按钮隐藏，调用也无害） */
+    function setNavCollapsed(collapsed) {
+        if (!nav) return;
+        nav.classList.toggle('docs-collapsed', !!collapsed);
+        if (navToggle) {
+            const c = !!collapsed;
+            navToggle.setAttribute('aria-expanded', c ? 'false' : 'true');
+            navToggle.setAttribute('aria-label', c ? '展开目录' : '收起目录');
+            navToggle.setAttribute('title', c ? '展开目录' : '收起目录');
+            navToggle.textContent = c ? '▶' : '◀';
+        }
+    }
+
+    /** 桌面端拖拽手柄：鼠标 + 触摸，宽度 clamp 后存 localStorage */
+    function bindResizer() {
+        if (!resizer) return;
+        let dragging = false;
+        let startX = 0;
+        let startW = 0;
+
+        function begin(clientX) {
+            if (isMobile()) return;
+            dragging = true;
+            startX = clientX;
+            startW = nav.getBoundingClientRect().width;
+            resizer.classList.add('dragging');
+            document.body.classList.add('docs-resizing');
+        }
+        function move(clientX) {
+            if (!dragging) return;
+            const w = Math.max(NAV_MIN, Math.min(NAV_MAX, startW + (clientX - startX)));
+            nav.style.width = w + 'px';
+        }
+        function end() {
+            if (!dragging) return;
+            dragging = false;
+            resizer.classList.remove('dragging');
+            document.body.classList.remove('docs-resizing');
+            persistNavWidth(Math.round(nav.getBoundingClientRect().width));
+        }
+
+        resizer.addEventListener('mousedown', e => { e.preventDefault(); begin(e.clientX); });
+        document.addEventListener('mousemove', e => move(e.clientX));
+        document.addEventListener('mouseup', end);
+
+        // 触摸板 / 平板：resizer 在手机上 display:none，这里只服务大屏触摸设备
+        resizer.addEventListener('touchstart', e => {
+            if (isMobile() || !e.touches.length) return;
+            e.preventDefault();
+            begin(e.touches[0].clientX);
+        }, { passive: false });
+        document.addEventListener('touchmove', e => {
+            if (!dragging || !e.touches.length) return;
+            e.preventDefault();
+            move(e.touches[0].clientX);
+        }, { passive: false });
+        document.addEventListener('touchend', end);
+        document.addEventListener('touchcancel', end);
+    }
+
     // ============ 开关 ============
 
     async function open() {
         if (!overlay) return;
         overlay.classList.add('open');
         overlay.setAttribute('aria-hidden', 'false');
+        // 手机端每次打开默认展开目录，用户可再手动收起
+        if (isMobile()) setNavCollapsed(false);
         if (!loaded) {
             const ok = await loadList();
             if (!ok) {
@@ -327,10 +421,15 @@
         nav = byId('docs-nav');
         content = byId('docs-content');
         toast = byId('docs-toast');
+        resizer = byId('docs-resizer');
+        navToggle = byId('docs-nav-toggle');
         if (!overlay || !nav || !content) return;
 
         const closeBtn = byId('docs-close-btn');
         if (closeBtn) closeBtn.addEventListener('click', close);
+        if (navToggle) navToggle.addEventListener('click', () => {
+            setNavCollapsed(!nav.classList.contains('docs-collapsed'));
+        });
 
         // 点遮罩层关闭（只认遮罩本身，点抽屉内部不关）
         overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
@@ -340,10 +439,13 @@
             if ((e.key === 'Escape' || e.key === 'Esc') && isOpen()) close();
         });
 
-        // 目录点击
+        // 目录点击（手机端点完即收起目录，把空间让给正文）
         nav.addEventListener('click', e => {
             const btn = e.target && e.target.closest ? e.target.closest('.docs-nav-item') : null;
-            if (btn) selectDoc(btn.dataset.name);
+            if (btn) {
+                selectDoc(btn.dataset.name);
+                if (isMobile()) setNavCollapsed(true);
+            }
         });
 
         // 渲染区所有 a 的点击统一拦截
@@ -356,8 +458,16 @@
             else if (e.data && e.data.type === 'close-docs') close();
         });
 
+        // 桌面端拖拽调宽 + 窗口尺寸变化适配（桌面↔手机切换时清掉内联宽度）
+        restoreNavWidth();
+        bindResizer();
+        window.addEventListener('resize', () => {
+            restoreNavWidth();
+            if (!isMobile() && nav.classList.contains('docs-collapsed')) setNavCollapsed(false);
+        });
+
         // 暴露全局，便于其它页面/控制台调用
-        window.wowDocs = { open, close, isOpen, selectDoc, renderMarkdown };
+        window.wowDocs = { open, close, isOpen, selectDoc, renderMarkdown, setNavCollapsed };
     }
 
     if (document.readyState === 'loading') {

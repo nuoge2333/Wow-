@@ -54,6 +54,7 @@
     align-items: baseline;
     gap: 10px;
     min-width: 0;
+    flex: 1;   /* 撑开，让目录切换按钮与关闭按钮并排靠右 */
 }
 .docs-drawer-title > span:first-child { font-size: 18px; }
 .docs-drawer-title h3 {
@@ -82,6 +83,24 @@
 }
 .docs-close-btn:hover { background: #2a3a5e; color: #fff; }
 
+/* 目录收起/展开按钮：桌面端隐藏，手机端显示（见底部媒体查询） */
+.docs-nav-toggle {
+    display: none;
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    margin-right: 6px;
+    border: 1px solid #2a3a5e;
+    border-radius: 6px;
+    background: transparent;
+    color: #aaa;
+    font-size: 15px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background 0.2s, color 0.2s;
+}
+.docs-nav-toggle:hover { background: #2a3a5e; color: #fff; }
+
 /* ── 主体：左侧目录 + 右侧渲染区 ── */
 .docs-body {
     display: flex;
@@ -96,6 +115,36 @@
     border-right: 1px solid #2a3a5e;
     background: #12141f;
 }
+/* 桌面端：目录与渲染区之间的拖拽手柄（手机端隐藏） */
+.docs-resizer {
+    position: relative;
+    z-index: 2;
+    flex-shrink: 0;
+    width: 7px;
+    cursor: col-resize;
+    background: transparent;
+    transition: background 0.15s ease;
+}
+.docs-resizer::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 2px;
+    width: 2px;
+    background: #2a3a5e;
+    transition: background 0.15s ease, width 0.15s ease;
+}
+.docs-resizer:hover,
+.docs-resizer.dragging { background: rgba(76, 175, 80, 0.12); }
+.docs-resizer:hover::after,
+.docs-resizer.dragging::after { background: #4CAF50; width: 3px; left: 2px; }
+/* 手机端：目录收起后完全隐藏，渲染区占满 */
+.docs-sidebar.docs-collapsed { display: none; }
+/* 拖拽过程中禁止误选中文本 */
+body.docs-resizing,
+body.docs-resizing * { user-select: none !important; cursor: col-resize !important; }
+
 .docs-nav-group { margin-bottom: 10px; }
 .docs-nav-group-title {
     padding: 6px 18px;
@@ -251,12 +300,19 @@
 /* ── 响应式：手机端全屏 ── */
 @media (max-width: 768px) {
     .docs-drawer { width: 100vw; max-width: 100vw; min-width: 0; }
-    .docs-sidebar { width: 150px; }
+    /* !important 覆盖桌面端拖拽写入的内联宽度 */
+    .docs-sidebar { width: 160px !important; }
+    .docs-resizer { display: none; }
+    .docs-nav-toggle {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
     .docs-nav-item { padding: 8px 10px; font-size: 12px; }
     .docs-nav-group-title { padding: 6px 10px; }
     .docs-content { padding: 18px 16px 48px; }
 }
 @media (max-width: 480px) {
-    .docs-sidebar { width: 118px; }
+    .docs-sidebar { width: 132px !important; }
     .docs-drawer-sub { display: none; }
 }

@@ -213,7 +213,7 @@
             <div class="stat-card">
                 <div class="label">🌐 网络流量</div>
                 <div class="value" id="stat-net">-- / --</div>
-                <div class="sub">入 / 出</div>
+                <div class="sub">整机 · 入 / 出</div>
             </div>
             <div class="stat-card info">
                 <div class="label">⏱️ 运行时间</div>
@@ -429,8 +429,11 @@
                         statMem.textContent = m.memory || '0 MB';
                         statUptime.textContent = m.uptime || '0s';
                         statPlayers.textContent = m.players || 0;
-                        // 网络流量暂无采集源，保持占位而不是伪造数字
-                        statNet.textContent = '—';
+                        // 网络流量：后端跨平台整机差分采样（Linux /proc/net/dev、
+                        // Windows PowerShell Get-NetAdapterStatistics、macOS netstat -ibn）
+                        statNet.textContent = (m.netIn && m.netOut)
+                            ? `${m.netIn} / ${m.netOut}`
+                            : '—';
                     } catch (e) { /* 指标拿不到不影响状态展示 */ }
                 } catch (e) {
                     console.warn('更新仪表盘失败:', e);

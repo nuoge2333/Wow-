@@ -127,6 +127,31 @@
 
 ---
 
+## [未发版修复] — 2026-12-10：仪表盘网络流量采集 + 帮助文档抽屉布局增强
+
+> 按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行并入正式版本号。
+> 本次只提交 + 双端推送，不升版本号、不打 tag、不发 Release。
+
+- **仪表盘「🌐 网络流量」不再是占位符**：原前端把 `stat-net` 硬编码成 `'—'`（注释「暂无采集源」），
+  三端都拿不到数据。新增 `core/src/netio.js`，跨平台采集**整机**网卡累计收发字节并做进程内差分采样算 B/s：
+  - Linux：读 `/proc/net/dev`（跳过 `lo`，rx 第 0 列 / tx 第 8 列）；
+  - Windows：PowerShell `Get-NetAdapterStatistics | Format-List`（跳过回环适配器）；
+  - macOS：`netstat -ibn`（按表头定位 Ibytes/Obytes，跳过 `lo0`）。
+  - 纯解析函数 + `computeRate`/`formatRate` 全可单测；任何异常 fail-closed 返回 `null`，
+    间隔 <300ms 沿用上次速率防抖动；计数器回绕/负增量钳制为 0。
+- **接线**：`/api/metrics` 始终采样（整机指标与服务器是否运行无关），返回 `netIn`/`netOut`（如 `97.7 KB/s`）；
+  `dashboard.html` 用真实字段替换硬编码占位，卡片副标题标注「整机 · 入 / 出」。
+- **帮助文档抽屉布局增强**：
+  - 桌面端：目录与正文之间加拖拽手柄，可实时调整目录宽度（钳制 160~460px），
+    位置写入 `localStorage` 下次打开恢复；拖拽时禁文本选中，兼容触摸设备。
+  - 手机端：标题栏新增「☰」目录开关，可随时收起/展开目录；点选目录项后自动收起把空间让给正文；
+    每次打开抽屉默认展开目录；桌面↔手机窗口切换时清掉内联宽度交给媒体查询。
+- **双副本**：`dashboard.html`、`index.html`、`css/docs.css`、`js/docs_viewer.js` 均与 `themes/default/` 逐字节同步。
+- **测试**：新增 `netio_traffic.test.js`（三平台解析 + 差分/格式化 + 接线）、
+  `docs_layout.test.js`（结构/CSS/JS/双副本 + open 函数完整性）；全量 105 文件通过。
+
+---
+
 ## [未发版修复] — 2026-12-06：Web 压缩/解压加入任务队列 + 工具箱外置登录配置
 
 > 按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行并入正式版本号。

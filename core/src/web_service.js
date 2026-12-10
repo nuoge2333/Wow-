@@ -32,6 +32,8 @@ const security = require('./web_security');
 const rateLimit = security.createRateLimiter();
 // 视图状态：连接/断开等 Web 事件日志只在 :wow 视图打到终端（进程内单例）
 const viewState = require('./view_state');
+// 仪表盘网络流量：跨平台系统级网卡累计字节差分采样（Linux/Windows/macOS）
+const NetIO = require('./netio');
 
 // BUG-05：全局上传并发闸门——同时最多 3 个上传请求在落盘，超出排队。
 // 防止多个大文件同时进内存 / 同时写盘把内存和磁盘 IO 打爆。
@@ -3023,6 +3025,12 @@ function startWeb(options = {}) {
             let memory = '0 MB';
             let uptime = '0s';
             let players = 0;
+            // 网络流量是整机指标，与服务器是否运行无关：始终采样（首次差分后出速率）
+            let netIn = '—', netOut = '—';
+            try {
+                const fmt = NetIO.formatNetworkIO(NetIO.sampleNetworkIO());
+                if (fmt) { netIn = fmt.netIn; netOut = fmt.netOut; }
+            } catch (e) { /* 采集失败保持占位，绝不让仪表盘报错 */ }
 
             if (running) {
                 const pid = info.pid;
@@ -3038,7 +3046,7 @@ function startWeb(options = {}) {
                 players = await countOnlinePlayers();
             }
 
-            res.json({ success: true, running, pid: info.pid || null, cpu, memory, uptime, players });
+            res.json({ success: true, running, pid: info.pid || null, cpu, memory, uptime, players, netIn, netOut });
         } catch (e) {
             res.status(500).json({ success: false, error: e.message });
         }
