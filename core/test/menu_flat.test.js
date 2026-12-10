@@ -241,7 +241,10 @@ check('每页渲染都不超过 70 列（去掉「旧 xx」后列宽更宽松）
         } finally {
             process.stdout.write = orig;
         }
-        const over = out.split('\n').filter(l => l.length > 70);
+        // 覆盖式重绘会在每行尾带 \x1B[K、帧首/帧尾带光标控制序列；
+        // 这些 ANSI 转义不占屏幕列宽，先剥离再量可见宽度。
+        const ANSI_RE = /\x1B\[[0-9;:?]*[ -/]*[@-~]/g;
+        const over = out.split('\n').filter(l => l.replace(ANSI_RE, '').length > 70);
         assert.strictEqual(over.length, 0, `${p.key} 页有 ${over.length} 行超过 70 列`);
     }
 });

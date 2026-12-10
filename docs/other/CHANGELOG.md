@@ -127,6 +127,30 @@
 
 ---
 
+## [未发版修复] — 2026-12-10：TUI 覆盖式重绘消除切页频闪
+
+> 按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行并入正式版本号。
+> 本次只提交 + 双端推送，不升版本号、不打 tag、不发 Release。
+
+- **根因**：`tui.js` 的 `drawPage()` 每帧调用 `clear()` 输出 `\x1Bc`（RIS 整屏复位），
+  Q/W/E/R/T/Y 高频切页时整屏黑一下，非常刺眼。
+- **改为覆盖式重绘**（`core/src/tui.js`）：
+  - 帧首 `beginFrame()`：`\x1B[?25l` 隐藏光标 + `\x1B[H` 光标归位左上；
+  - 每行 `line()`：正文行尾带 `\x1B[K` 擦掉该行上一帧残字，其他行不受影响；
+  - 帧尾 `endFrame()`：若上一帧比本帧长，补 `\x1B[K\n` 擦掉多余旧行，再 `\x1B[?25h` 恢复光标；
+  - `clear()` / `redrawTop()` 一并去掉 `\x1Bc` / `\x1B[2J` / `\x1b[0J`，改为归位 + 逐行擦的软清屏；
+  - plain 兼容模式不开帧，仍输出纯文本、不掺控制字符。
+- **重绘节流**（`core/src/interactive.js`）：`render` 接入 `tui.throttle(paint, 80)`，
+  最多 ~12.5 次/秒（落在需求 10~15 区间）；leading 立即响应切页、trailing 合并高频刷新；
+  退出 TUI 时 `paintThrottled.cancel()` 取消挂起重绘，避免画到已接管的 :wow/:mc/REPL 上。
+- **验收**：高频切页不再整屏黑屏闪烁，只有文本原地替换；隐藏光标期间不会乱窜。
+- **测试**：新增 `tui_repaint.test.js`（11 项：无全屏清屏命令 / 帧首帧尾序列 / 逐行 \x1B[K /
+  残行擦除 / plain 模式 / clear 软清屏 / 节流 leading+trailing+cancel / 接线）；
+  修正 `menu_flat.test.js` 列宽断言（先剥离 ANSI 再量可见宽度）。
+  全量 107 文件通过。
+
+---
+
 ## [未发版修复] — 2026-12-10：仪表盘 MC 快捷指令面板
 
 > 按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行并入正式版本号。

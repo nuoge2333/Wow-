@@ -161,38 +161,132 @@ function fit(str, width) {
 }
 
 // ==================== 输出 ====================
+//
+// 【覆盖式重绘（消除切页频闪）】
+// 旧实现每帧用 `\x1Bc`（RIS 整屏复位）清屏 → Q/W/E/R/T/Y 切页时整屏黑一下，
+// 高频操作非常刺眼。现在改为「光标归位 + 逐行覆写」：
+//   · 帧首：隐藏光标 `\x1B[?25l` + 归位左上 `\x1B[H`；
+//   · 每行：正文 + `\x1B[K`（擦掉本行光标右侧的上一帧残字），其他行不动；
+//   · 帧尾：若上一帧比本帧长，补若干 `\x1B[K\n` 擦掉多出的旧行，再恢复光标。
+// 全程不再出现 `\x1Bc` / `\x1B[2J` / console.clear() 这类全屏黑屏指令。
 
+/** 上一帧输出的行数（覆盖式重绘据此擦除多余的旧行） */
+let lastFrameLines = 0;
+/** 当前帧已输出行数 */
+let frameLines = 0;
+/** 是否处于覆盖帧绘制中（仅 TUI；plain 兼容模式不开帧） */
+let frameActive = false;
+/** 状态栏高度（保留 redrawTop 的旧语义） */
 let lastRenderHeight = 0;
 
-/** 清屏（与 interactive.clearScreen 行为一致：整屏 + 归位） */
+/**
+ * 帧开始：隐藏光标 + 光标归位左上角。
+ * 取代旧 clear() 的整屏复位——光标直接回到 (1,1)，逐行覆盖上一帧。
+ */
+function beginFrame() {
+    frameLines = 0;
+    frameActive = true;
+    process.stdout.write('\x1B[?25l\x1B[H');
+}
+
+/**
+ * 输出一行；覆盖模式下行尾补 `\x1B[K`，擦掉上一帧该行残留的旧字。
+ * 兼容模式（plain，未开启帧）仍输出纯文本，不掺控制字符。
+ */
+function line(text = '') {
+    if (frameActive) {
+        frameLines++;
+        process.stdout.write(text + '\x1B[K\n');
+    } else {
+        process.stdout.write(text + '\n');
+    }
+}
+
+/**
+ * 帧结束：擦掉「上一帧比本帧多出来的行」（避免切到短页时旧行残留），
+ * 再恢复光标显示。整个过程没有全屏清除，只有原地覆写。
+ */
+function endFrame() {
+    let out = '';
+    if (lastFrameLines > frameLines) {
+        const extra = lastFrameLines - frameLines;
+        for (let i = 0; i < extra; i++) out += '\x1B[K\n';
+    }
+    out += '\x1B[?25h';   // 恢复光标
+    process.stdout.write(out);
+    lastFrameLines = frameLines;
+    frameActive = false;
+}
+
+/**
+ * 清屏（导出给跨视图场景复用：死亡瞬退回 :wow / 进二级菜单）。
+ * 改为覆盖式软清屏：光标归位 + 逐行 `\x1B[K` 擦除，不再用 `\x1Bc`（RIS）
+ * 或 `\x1B[2J`——避免整屏黑屏闪烁。
+ */
 function clear() {
-    process.stdout.write('\x1Bc');
+    const rows = Math.max(lastFrameLines || 0, 24);
+    let out = '\x1B[H';
+    for (let i = 0; i < rows; i++) out += '\x1B[K\n';
+    out += '\x1B[H';
+    process.stdout.write(out);
+    lastFrameLines = 0;
     lastRenderHeight = 0;
 }
 
 /**
- * 光标归位重绘（不清屏的局部刷新）。
- *
- * 状态栏要「每次回到 TUI 都刷新一次」，但如果用户刚执行完一个功能、
- * 屏幕上还留着输出，直接清屏会把它抹掉。这里用「上移 N 行 + 逐行擦除」
- * 只重画状态栏那几行，功能区的输出保持不动。
+ * 局部重绘（保留旧 API）；改为逐行擦除，去掉 `\x1b[0J` 这类清到屏末指令。
  */
 function redrawTop() {
     if (lastRenderHeight <= 0) return;
-    let out = '';
-    out += `\x1b[${lastRenderHeight}A`;   // 上移到起点
-    out += '\x1b[0J';                     // 擦掉从这里到屏幕末尾
+    let out = '\x1B[H';
+    for (let i = 0; i < lastRenderHeight; i++) out += '\x1B[K\n';
     process.stdout.write(out);
-}
-
-/** 输出一行 */
-function line(text = '') {
-    process.stdout.write(text + '\n');
 }
 
 /** 输出一条分隔线 */
 function rule(char = CH.light) {
     line(paint(char.repeat(WIDTH), 'gray'));
+}
+
+/**
+ * 节流：限制 fn 最多每 waitMs 执行一次（leading + trailing）。
+ *
+ * 用于 TUI 重绘：日志/状态刷新再快，也不会每行都重画整屏——
+ * 默认 80ms ≈ 每秒 12.5 次，落在需求的 10~15 次/秒区间。
+ * 首次调用立即执行（切页反馈不迟钝），冷却期内的调用合并到窗口末尾一次。
+ */
+function throttle(fn, waitMs = 80) {
+    let lastRun = 0;
+    let timer = null;
+    let pending = false;
+    const invoke = () => {
+        lastRun = Date.now();
+        timer = null;
+        if (pending) {
+            pending = false;
+            fn();
+        }
+    };
+    const throttled = function () {
+        const since = Date.now() - lastRun;
+        if (since >= waitMs) {
+            // leading：窗口已过，立即执行
+            if (timer) { clearTimeout(timer); timer = null; }
+            lastRun = Date.now();
+            pending = false;
+            fn();
+        } else {
+            // trailing：冷却期内合并，窗口末尾补一次最新状态
+            pending = true;
+            if (!timer) timer = setTimeout(invoke, waitMs - since);
+        }
+    };
+    /** 取消挂起的 trailing 重绘（退出 TUI / 切换视图时必须调用） */
+    throttled.cancel = () => {
+        if (timer) { clearTimeout(timer); timer = null; }
+        pending = false;
+    };
+    return throttled;
 }
 
 // ==================== 状态栏 ====================
@@ -345,9 +439,10 @@ class StatusBar {
  */
 function drawPage(ctx) {
     const { page, def, status, notice, input, plain, banner } = ctx;
-    if (!plain) clear();
-    // 常驻横幅：清屏后、状态栏之前绘制，保证「Web 面板访问地址」始终在终端最上方。
-    // 每帧 drawPage 都会重绘它，因此不会被后续 clear() 冲掉。
+    // 覆盖式重绘：帧首隐藏光标 + 归位，取代原来的全屏 clear()（消黑屏闪烁）。
+    if (!plain) beginFrame();
+    // 常驻横幅：归位后、状态栏之前绘制，保证「Web 面板访问地址」始终在终端最上方。
+    // 每帧 drawPage 都会重绘它，因此不会被后续帧覆盖掉。
     if (Array.isArray(banner) && banner.length) {
         line('');
         for (const b of banner) line(b);
@@ -416,6 +511,8 @@ function drawPage(ctx) {
         line('');
         for (const l of String(notice).split('\n')) line('  ' + paint(l, 'yellow'));
     }
+    // 帧尾：擦掉上一帧比本帧多出的旧行 + 恢复光标显示
+    if (!plain) endFrame();
 }
 
 // ==================== 键盘 ====================
@@ -818,9 +915,12 @@ module.exports = {
     dispWidth,
     padRight,
     clear,
+    beginFrame,
+    endFrame,
     redrawTop,
     line,
     rule,
+    throttle,
     StatusBar,
     drawPage,
     createKeyboard,

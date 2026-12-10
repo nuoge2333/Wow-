@@ -408,7 +408,11 @@ async function runTuiMode(options, state) {
     let numBuf = '';
     const cancelNumber = () => { numBuf = ''; };
 
-    const render = (notice) => {
+    /**
+     * 真正画一帧。notice 从闭包变量取，保证节流 trailing 补画时用的是
+     * 最后一次请求的提示（不会被冷却期内的中间态覆盖）。
+     */
+    const paint = () => {
         const def = PAGE_MAP.get(state.page) || PAGE_MAP.get('Q');
         // 计算一次 hint（每项最多调一次 status.collect()，内部有 300ms 缓存）
         const withHints = {
@@ -424,6 +428,8 @@ async function runTuiMode(options, state) {
                 maxHint: HINT_MAX
             }))
         };
+        const notice = pendingNotice;
+        pendingNotice = null;
         tui.drawPage({
             page: def.key,
             def: withHints,
@@ -437,6 +443,16 @@ async function runTuiMode(options, state) {
         // notice 是「上一个动作的尾巴」，画过一次就作废。
         // 不清的话它会一直挂在页面底部，用户切回来看见一条早就不成立的提示。
         state.notice = null;
+    };
+    /**
+     * UI 修复：重绘节流到最多 ~12.5 次/秒（80ms），高频切页/日志刷新
+     * 不再每次都全屏重画。配合 tui.js 的覆盖式重绘，屏幕原地换字不闪黑。
+     */
+    let pendingNotice = null;
+    const paintThrottled = tui.throttle(paint, 80);
+    const render = (notice) => {
+        if (notice) pendingNotice = notice;
+        paintThrottled();
     };
 
     /** 执行一个功能：挂起键盘 → 跑 dispatch → 按回车返回 → 恢复并重绘 */
@@ -654,6 +670,9 @@ async function runTuiMode(options, state) {
     await leave;
     kb.close();
     if (webWatch) { clearInterval(webWatch); webWatch = null; }
+    // 取消节流器挂起的 trailing 重绘：否则离开 TUI 后定时器可能触发一次
+    // 迟到重绘，把界面画到已接管的 :wow / :mc / REPL 上。
+    if (paintThrottled.cancel) paintThrottled.cancel();
 
     // 画面交还：从这里起日志可以正常回显（开服控制台 / REPL 各有自己的判断）
     tui.markScreenActive(false);
