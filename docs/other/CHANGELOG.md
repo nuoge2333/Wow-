@@ -127,6 +127,36 @@
 
 ---
 
+## [未发版修复] — 2026-12-10：P0 中央集权（日志路由 / 下载单例 / 配置写入合并）
+
+> 按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行并入正式版本号。
+> 本次只提交 + 双端推送，不升版本号、不打 tag、不发 Release。
+> 借鉴「单例 readline」经验，为日志输出与网络下载建立全局唯一管理器，禁止各模块各自为政。
+
+- **任务一：全局日志路由器 `log_manager.js`**
+  - 新建全局单例日志路由器，统一出口 `emit(source, text, opts)`：所有日志带 source 标签
+    （`ws` / `cli` / `system` / `mc` / `core`），一次路由三路——写文件（带 `[source]` 标签）、
+    推 Web、按闸门打终端。
+  - 终端闸门：TUI 占屏或系统静默模式下**全部拦截**；噪音源（ws/cli/system）仅 `:wow` 视图放行，
+    `:mc` / shell 一律静默。**静默 ≠ 丢数据**：被拦截的日志仍写文件、仍推 Web，终端保持纯净。
+  - `web_service.js` 接线：`webCliEcho` / `systemEcho` / WS 连接断开全部委托路由器，
+    注入 Web broadcaster 与 echo 出口；保留 `tuiOwnsTerminal` / `shouldPrintToTerminal` 兼容壳。
+- **任务二：单例下载任务管理器 `download_manager.js`**
+  - 新建以 key 为单位的 singleflight 锁：downloading 状态后续请求挂起等待同一 Promise，
+    **绝不发第二次网络请求**；done 复用结果；failed 清锁允许重试。
+  - `server.js` 的 authlib-injector.jar 下载接入：消除 constructor 与 start 两处并发下载，
+    拿锁后二次校验文件存在，避免重复流量与并发写坏同一文件。
+- **任务三：配置写入合并**
+  - 前端 `set.html` / `tool.html` 保存按钮加防抖（`withSaveDebounce`，300ms 合并连点 + 在途锁），
+    避免连点并发提交。
+  - 后端新增统一批量写入口 `config.applyConfigBatch`：整批 patch 一次 load + 一次 save；
+    `/api/config/batch` 与整份 `/api/config` 写入口都经它，不再散落调用 `setConfigs`。
+- **测试 / 同步**：新增 `log_manager_router`（16 项）、`download_manager_singleflight`（6 项）、
+  `config_save_debounce`（9 项），更新 `input_routing_p0` 断言适配中央集权实现；
+  `set.html` / `tool.html` 双副本同步；**全量 `npm test` 110 个文件全绿**。
+
+---
+
 ## [未发版修复] — 2026-12-10：TUI 覆盖式重绘消除切页频闪
 
 > 按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行并入正式版本号。

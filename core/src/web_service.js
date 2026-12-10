@@ -32,6 +32,9 @@ const security = require('./web_security');
 const rateLimit = security.createRateLimiter();
 // 视图状态：连接/断开等 Web 事件日志只在 :wow 视图打到终端（进程内单例）
 const viewState = require('./view_state');
+// P0「中央集权」：全局日志路由器。Web 事件统一经它写文件/推 Web/按闸门打终端，
+// 各模块不再各自 console.log；TUI 占屏或静默模式下噪音源被拦在终端之外。
+const logManager = require('./log_manager');
 // 仪表盘网络流量：跨平台系统级网卡累计字节差分采样（Linux/Windows/macOS）
 const NetIO = require('./netio');
 
@@ -280,7 +283,12 @@ function setEchoSink(fn) {
         if (tuiOwnsTerminal()) return;
         try { console.log(line); } catch (e) { /* 忽略 */ }
     };
+    // P0 中央集权：终端出口只保留一份。log_manager 的 emit 也走同一个出口，
+    // 这样 REPL 接的 printLine 对两类日志都生效，且不会双写。
+    logManager.setEchoSink(echoSink);
 }
+// 默认出口也同步给路由器（模块加载期立即对齐，避免首条日志走路由器的 console.log 而绕过 TUI 闸门）
+logManager.setEchoSink(echoSink);
 
 /** 广播一条控制台消息给所有已连接的 Web 客户端 */
 function broadcastConsole(line, kind = 'system') {
@@ -290,16 +298,17 @@ function broadcastConsole(line, kind = 'system') {
         } catch (e) { /* 单个客户端异常不影响其它 */ }
     }
 }
+// P0 中央集权：把 Web 推送能力注入全局日志路由器（emit 时写文件的同时也推给面板）。
+logManager.setWebBroadcaster((text, kind) => broadcastConsole(text, kind));
 
 /**
  * 在 wow 事件日志 + Web 控制台 + 终端同时打印 `[WebCLI] ...`。
  * 这是「Web 操作 = 代理发 CLI 指令」这条最高原则的可见化落点。
  */
 function webCliEcho(text) {
-    const line = `[WebCLI] ${text}`;
-    try { logger.impt(line); } catch (e) { /* 日志失败不影响主流程 */ }
-    broadcastConsole(line, 'webcli');
-    try { echoSink(line); } catch (e) { /* 忽略 */ }
+    // P0 中央集权：写文件（带 [cli] 标签）/ 推 Web / 终端闸门统一由 log_manager 负责。
+    // 终端与 Web 仍显示熟悉的 [WebCLI] 前缀，文件里额外打 [cli] source 标签。
+    logManager.cli(`[WebCLI] ${text}`);
 }
 
 /**
@@ -307,10 +316,8 @@ function webCliEcho(text) {
  * 注意：这里只打印、不执行——真正的落盘由 file_manager 用 fs API 完成。
  */
 function systemEcho(text) {
-    const line = `[System] ${text}`;
-    try { logger.info(line); } catch (e) { /* 忽略 */ }
-    broadcastConsole(line, 'system');
-    try { echoSink(line); } catch (e) { /* 忽略 */ }
+    // P0 中央集权：统一走 log_manager（写文件带 [system] 标签 / 推 Web / 终端闸门）
+    logManager.system(`[System] ${text}`);
 }
 
 /** 文件操作回显时补上「在哪个方案里做的」，跨方案浏览时不至于看懵 */
@@ -2006,7 +2013,8 @@ function startWeb(options = {}) {
                 });
             }
 
-            const applied = config.setConfigs(check.values);
+            // P0 中央集权：整批 patch 经统一写入口，单次 load + 单次 save
+            const applied = config.applyConfigBatch(check.values);
             const keys = Object.keys(check.values);
             if (keys.length) {
                 logger.impt(`Web 修改配置: ${keys.join(', ')}`);
@@ -2142,7 +2150,8 @@ function startWeb(options = {}) {
                 if (!check.ok) {
                     return res.status(400).json({ error: `配置项 ${check.key} 取值非法：${check.reason}` });
                 }
-                const applied = config.setConfigs(check.values);
+                // P0 中央集权：整份配置同样经统一批量写入口
+                const applied = config.applyConfigBatch(check.values);
                 const keys = Object.keys(check.values);
                 if (keys.length) logger.impt(`Web 保存配置: ${keys.join(', ')}`);
                 return res.json({ success: true, applied, keys, skipped: check.skipped });
@@ -3108,12 +3117,9 @@ function startWeb(options = {}) {
     });
 
     io.on('connection', (socket) => {
-        // 连接心跳只写全局日志文件；终端仅在 :wow 视图显示，绝不污染 :mc / 开服控制台
-        const connLine = `WebSocket 客户端已连接: ${socket.id}`;
-        try { logger.info(connLine); } catch (e) { /* 忽略 */ }
-        if (shouldPrintToTerminal()) {
-            try { console.log(connLine); } catch (e) { /* 忽略 */ }
-        }
+        // P0 中央集权：连接心跳统一走全局日志路由器——写文件（带 [ws] 标签）+
+        // 推 Web；终端仅在 :wow 视图 / 非静默 / 非 TUI 占屏时由闸门放行，绝不污染 :mc / 开服控制台。
+        logManager.ws(`WebSocket 客户端已连接: ${socket.id}`);
         wsClients.push(socket);
 
         // 发送欢迎消息
@@ -3130,12 +3136,8 @@ function startWeb(options = {}) {
         } catch (e) { /* 队列不可用不影响连接 */ }
 
         socket.on('disconnect', () => {
-            // 断开心跳只写全局日志文件；终端仅在 :wow 视图显示，绝不污染 :mc / 开服控制台
-            const discLine = `WebSocket 客户端已断开: ${socket.id}`;
-            try { logger.info(discLine); } catch (e) { /* 忽略 */ }
-            if (shouldPrintToTerminal()) {
-                try { console.log(discLine); } catch (e) { /* 忽略 */ }
-            }
+            // P0 中央集权：断开心跳统一走全局日志路由器（文件 + Web + 终端闸门）
+            logManager.ws(`WebSocket 客户端已断开: ${socket.id}`);
             wsClients = wsClients.filter(c => c.id !== socket.id);
             // V3.6.2 修复：函数名笔误——这里原本写成 stopBroadcastTail()（不存在），
             // 导致最后一个客户端断开时抛 ReferenceError，整个面板进程直接崩溃。

@@ -1032,37 +1032,49 @@ class ServerManager {
 
     /**
      * 下载 authlib-injector
+     *
+     * P0 中央集权：用全局单例下载锁（singleflight）包裹。ServerManager 的
+     * constructor 与 start() 都会调用 _ensureAuthlibJar，多个实例并发时
+     * 「文件不存在」会被同时命中；这里保证同一 jarPath 只有一次真实网络请求，
+     * 其余调用挂起等待同一 Promise，绝不重复下载、绝不并发写坏同一个文件。
      */
     async _downloadAuthlibInjector(targetDir) {
-        // 获取最新版本信息
-        const manifestUrl = 'https://authlib-injector.yushi.moe/artifact/latest.json';
-        const response = await axios.get(manifestUrl, { timeout: 10000 });
-        const data = response.data;
-        const downloadUrl = data.download_url;
-        if (!downloadUrl) {
-            throw new Error('无法获取 authlib-injector 下载链接');
-        }
-
+        const dl = require('./download_manager');
         const jarPath = path.join(targetDir, 'authlib-injector.jar');
-        const writer = fs.createWriteStream(jarPath);
-        const downloadResp = await axios({
-            method: 'get',
-            url: downloadUrl,
-            responseType: 'stream',
-            timeout: 60000
-        });
-        await new Promise((resolve, reject) => {
-            // A2：网络流断开必须销毁写入流并 reject，防止残留损坏文件
-            downloadResp.data.on('error', (e) => {
-                try { writer.destroy(); } catch (_) {}
-                try { if (fs.existsSync(jarPath)) fs.unlinkSync(jarPath); } catch (_) {}
-                reject(e);
+        return dl.runOnce(jarPath, async () => {
+            // 拿到锁后再查一次：可能在我等待前一个任务时被下载好了
+            if (fs.existsSync(jarPath)) return jarPath;
+
+            // 获取最新版本信息
+            const manifestUrl = 'https://authlib-injector.yushi.moe/artifact/latest.json';
+            const response = await axios.get(manifestUrl, { timeout: 10000 });
+            const data = response.data;
+            const downloadUrl = data.download_url;
+            if (!downloadUrl) {
+                throw new Error('无法获取 authlib-injector 下载链接');
+            }
+
+            const writer = fs.createWriteStream(jarPath);
+            const downloadResp = await axios({
+                method: 'get',
+                url: downloadUrl,
+                responseType: 'stream',
+                timeout: 60000
             });
-            downloadResp.data.pipe(writer);
-            writer.on('finish', resolve);
-            writer.on('error', reject);
+            await new Promise((resolve, reject) => {
+                // A2：网络流断开必须销毁写入流并 reject，防止残留损坏文件
+                downloadResp.data.on('error', (e) => {
+                    try { writer.destroy(); } catch (_) {}
+                    try { if (fs.existsSync(jarPath)) fs.unlinkSync(jarPath); } catch (_) {}
+                    reject(e);
+                });
+                downloadResp.data.pipe(writer);
+                writer.on('finish', resolve);
+                writer.on('error', reject);
+            });
+            console.log(`✅ authlib-injector 已下载: ${jarPath}`);
+            return jarPath;
         });
-        console.log(`✅ authlib-injector 已下载: ${jarPath}`);
     }
 
     /**

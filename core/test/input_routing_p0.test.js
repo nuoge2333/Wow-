@@ -127,13 +127,15 @@ check('Web 事件有 TUI 占屏守卫', () => {
     const m = webSrc.match(/let echoSink = \(line\) => \{[\s\S]{0,160}?if \(tuiOwnsTerminal\(\)\) return;/);
     assert.ok(m, '默认 echoSink 未挡 TUI 占屏');
 });
-check('WebSocket 连接/断开心跳只写日志，且仅在 :wow 视图打终端', () => {
-    const conn = webSrc.match(/WebSocket 客户端已连接[\s\S]{0,320}?shouldPrintToTerminal\(\)/);
-    assert.ok(conn && /logger\.info/.test(conn[0]), '连接心跳未写日志/未加视图闸门');
-    const disc = webSrc.match(/WebSocket 客户端已断开[\s\S]{0,320}?shouldPrintToTerminal\(\)/);
-    assert.ok(disc && /logger\.info/.test(disc[0]), '断开心跳未写日志/未加视图闸门');
-    assert.ok(/function shouldPrintToTerminal\(\)[\s\S]{0,220}?viewState\.VIEW\.WOW/.test(webSrc),
-        '终端闸门未限定 :wow 视图');
+check('WebSocket 连接/断开心跳走全局日志路由器，且仅在 :wow 视图打终端', () => {
+    // P0 中央集权：WS 心跳的「写文件 + 终端闸门」已收敛到 log_manager.emit，
+    // web_service 只负责调用 logManager.ws。断言接线 + 路由器的视图闸门。
+    assert.ok(/logManager\.ws\(`WebSocket 客户端已连接/.test(webSrc), '连接心跳未走路由器');
+    assert.ok(/logManager\.ws\(`WebSocket 客户端已断开/.test(webSrc), '断开心跳未走路由器');
+    const lm = fs.readFileSync(path.join(SRC, 'log_manager.js'), 'utf8');
+    assert.ok(/function shouldEchoToTerminal\(source\)[\s\S]{0,420}?VIEW\.WOW/.test(lm),
+        '路由器终端闸门未限定 :wow 视图');
+    assert.ok(/silentMode[\s\S]{0,80}?return false/.test(lm), '路由器缺静默闸门');
 });
 check('Web 日志增量推送间隔降到 100ms', () => {
     assert.ok(/const LOG_TAIL_INTERVAL = 100;/.test(webSrc), '日志推送间隔未降到 100ms');

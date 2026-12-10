@@ -899,8 +899,27 @@
         }
     }
 
+    // P0 配置写入合并：连点保存防抖——300ms 内的多次点击合并为一次，
+    // 且 await 在途期间绝不重复提交（避免并发写 wow.yaml）。
+    function withSaveDebounce(impl, wait = 300) {
+        let timer = null;
+        let inFlight = false;
+        return function debounced() {
+            if (inFlight) return;
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(async () => {
+                timer = null;
+                if (inFlight) return;
+                inFlight = true;
+                try { await impl(); }
+                finally { inFlight = false; }
+            }, wait);
+        };
+    }
+    const saveConfigClick = withSaveDebounce(saveConfig);
+
     // ==================== 事件绑定 ====================
-    $('save-config-btn').addEventListener('click', saveConfig);
+    $('save-config-btn').addEventListener('click', saveConfigClick);
     $('reload-config-btn').addEventListener('click', () => {
         if (Object.keys(cfgDirty).length && !confirm('有未保存的修改，重新加载会丢弃它们，继续？')) return;
         loadConfig();

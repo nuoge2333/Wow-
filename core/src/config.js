@@ -692,10 +692,44 @@ function setConfigs(patch) {
     return count;
 }
 
+/**
+ * P0 中央集权：配置写入的唯一批量入口。
+ * ------------------------------------------------------------------
+ * 背景：Web 端一次保存往往涉及多个键（如外置登录的 auth.enable /
+ * auth.server / auth.javaagent 三项）。历史上若前端拆成三次请求，或
+ * 后端逐个 setConfig，就会触发三次 yaml.dump + 三次落盘，既慢又可能在
+ * 并发下互相覆盖。本入口保证：
+ *   - 整批 patch 只做一次 loadConfig + 一次 saveConfig（见 setConfigs）；
+ *   - 所有 Web 写入口（/api/config/batch 与整份 /api/config）都经这里，
+ *     不再散落调用 setConfig / setConfigs；
+ *   - 记录批次统计，便于回归验证「一次请求 = 一次落盘」。
+ *
+ * 说明：config 的读写是同步的，Node 单线程下不会交错，故无需异步串行队列；
+ * 中央入口的价值在于「唯一出口」纪律与可审计性，而非额外加锁。
+ */
+let _batchStats = { calls: 0, keys: 0, lastKeys: 0 };
+
+function applyConfigBatch(patch) {
+    const applied = setConfigs(patch);
+    _batchStats.calls += 1;
+    _batchStats.keys += applied;
+    _batchStats.lastKeys = applied;
+    return applied;
+}
+
+/** 批量写入统计（诊断/测试用） */
+function getBatchStats() { return Object.assign({}, _batchStats); }
+
+/** 重置批量写入统计（测试用） */
+function _resetBatchStats() { _batchStats = { calls: 0, keys: 0, lastKeys: 0 }; }
+
 module.exports = {
     getConfig,
     setConfig,
     setConfigs,
+    applyConfigBatch,
+    getBatchStats,
+    _resetBatchStats,
     stripWrappingQuotes,
     loadConfig,
     saveConfig,

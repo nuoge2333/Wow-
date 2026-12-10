@@ -596,10 +596,28 @@
                 }
             }
 
+            // P0 配置写入合并：连点保存防抖（300ms + 在途锁），避免并发写 wow.yaml
+            function withSaveDebounce(impl, wait = 300) {
+                let timer = null;
+                let inFlight = false;
+                return function debounced() {
+                    if (inFlight) return;
+                    if (timer) clearTimeout(timer);
+                    timer = setTimeout(async () => {
+                        timer = null;
+                        if (inFlight) return;
+                        inFlight = true;
+                        try { await impl(); }
+                        finally { inFlight = false; }
+                    }, wait);
+                };
+            }
+            const saveAuthClick = withSaveDebounce(saveAuthConfig);
+
             // ==================== 事件绑定 ====================
             analyzeBtn.addEventListener('click', analyzeLog);
             refreshLogBtn.addEventListener('click', loadLogPreview);
-            authSaveBtn.addEventListener('click', saveAuthConfig);
+            authSaveBtn.addEventListener('click', saveAuthClick);
             authRefreshBtn.addEventListener('click', loadAuthConfig);
             testMailBtn.addEventListener('click', testMail);
             goMailSettings.addEventListener('click', () => {
