@@ -145,25 +145,119 @@
         }
         .console-input-row .btn-send:hover { background: #3a4a6e; }
 
-        .quick-cmds {
+        /* ===== MC 快捷指令面板 ===== */
+        .quick-panel-wrap {
+            position: relative;
+        }
+        /* 成功反馈：浮在按钮上方的短暂绿色 Toast */
+        .quick-toast {
+            position: absolute;
+            top: 40px;
+            left: 50%;
+            transform: translateX(-50%) translateY(-6px);
+            z-index: 5;
+            padding: 7px 16px;
+            border: 1px solid #2e7d32;
+            border-radius: 20px;
+            background: #1b3a24;
+            color: #b9f6c8;
+            font-size: 13px;
+            white-space: nowrap;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s ease, transform 0.2s ease;
+        }
+        .quick-toast.show {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+        .quick-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+            gap: 10px;
+            margin-top: 12px;
+        }
+        .quick-btn {
             display: flex;
-            gap: 6px;
-            flex-wrap: wrap;
-            margin-top: 6px;
-        }
-        .quick-cmds .cmd-tag {
-            padding: 2px 10px;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 3px;
+            padding: 11px 13px;
+            border: 1px solid #2a3a5e;
+            border-radius: 8px;
             background: #1a2332;
-            border-radius: 12px;
-            font-size: 12px;
-            color: #8899aa;
+            color: #d5dbe5;
+            text-align: left;
             cursor: pointer;
-            transition: background 0.2s;
+            transition: background 0.15s, border-color 0.15s, transform 0.1s;
         }
-        .quick-cmds .cmd-tag:hover {
-            background: #2a3a5e;
-            color: #eee;
+        .quick-btn:hover {
+            background: #24334d;
+            border-color: #4CAF50;
+            transform: translateY(-1px);
         }
+        .quick-btn:active { transform: translateY(0); }
+        .quick-btn .q-icon { font-size: 20px; line-height: 1.2; }
+        .quick-btn .q-label { font-family: 'Consolas', monospace; font-size: 14px; color: #fff; }
+        .quick-btn .q-desc { font-size: 12px; color: #8899aa; }
+        /* 带参数指令用橙色描边区分，提示会弹输入框 */
+        .quick-btn-arg { border-color: #6b5a2a; }
+        .quick-btn-arg:hover { border-color: #ffb300; background: #2f2a1a; }
+        /* op 的危险色描边 */
+        .quick-btn-danger { border-color: #6b2a2a; }
+        .quick-btn-danger:hover { border-color: #f44336; background: #2f1a1a; }
+
+        /* 极简参数输入弹层 */
+        .quick-modal {
+            position: fixed;
+            inset: 0;
+            z-index: 9500;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            background: rgba(0, 0, 0, 0.55);
+        }
+        .quick-modal.open { display: flex; }
+        .quick-modal-box {
+            width: min(400px, 90vw);
+            padding: 20px 22px;
+            border: 1px solid #2a3a5e;
+            border-radius: 10px;
+            background: #141e2b;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+        }
+        .quick-modal-title { margin-bottom: 12px; font-size: 15px; color: #eee; }
+        .quick-modal-box input {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 9px 12px;
+            border: 1px solid #2a3a5e;
+            border-radius: 6px;
+            background: #0a0f18;
+            color: #d5dbe5;
+            font-family: 'Consolas', monospace;
+            font-size: 14px;
+        }
+        .quick-modal-box input:focus { outline: none; border-color: #4CAF50; }
+        .quick-modal-actions {
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+            margin-top: 16px;
+        }
+        .quick-modal-actions button {
+            padding: 7px 18px;
+            border: 1px solid #2a3a5e;
+            border-radius: 6px;
+            background: transparent;
+            color: #aaa;
+            font-size: 13px;
+            cursor: pointer;
+            transition: background 0.15s, color 0.15s;
+        }
+        .quick-modal-actions button:hover { background: #2a3a5e; color: #fff; }
+        .quick-modal-actions .q-send { background: #2e7d32; border-color: #2e7d32; color: #fff; }
+        .quick-modal-actions .q-send:hover { background: #388e3c; }
 
         @media (max-width: 900px) {
             /* 平板 / 窄屏：横向滚动一行，避免纵向堆叠 */
@@ -260,12 +354,48 @@
                 <input type="text" id="console-input" placeholder="输入命令..." spellcheck="false" />
                 <button class="btn-send" id="console-send">发送</button>
             </div>
-            <div class="quick-cmds" id="quick-cmds">
-                <span class="cmd-tag" data-cmd="list">list</span>
-                <span class="cmd-tag" data-cmd="save-all">save-all</span>
-                <span class="cmd-tag" data-cmd="say 服务器正在运行">say 公告</span>
-                <span class="cmd-tag" data-cmd="stop">stop</span>
-                <span class="cmd-tag" data-cmd="reload">reload</span>
+        </div>
+
+        <!-- MC 快捷指令面板 -->
+        <div class="panel quick-panel-wrap">
+            <div class="panel-title">⚡ MC 快捷指令</div>
+            <div class="quick-toast" id="quick-toast" role="status" aria-live="polite"></div>
+            <div class="quick-grid" id="quick-grid">
+                <!-- 无参数：点击直接发送 -->
+                <button type="button" class="quick-btn" data-cmd="list">
+                    <span class="q-icon">📋</span><span class="q-label">list</span><span class="q-desc">查看在线</span>
+                </button>
+                <button type="button" class="quick-btn" data-cmd="save-all">
+                    <span class="q-icon">💾</span><span class="q-label">save-all</span><span class="q-desc">保存世界</span>
+                </button>
+                <button type="button" class="quick-btn" data-cmd="time set day">
+                    <span class="q-icon">☀️</span><span class="q-label">time set day</span><span class="q-desc">切换到白天</span>
+                </button>
+                <button type="button" class="quick-btn" data-cmd="weather clear">
+                    <span class="q-icon">🌤️</span><span class="q-label">weather clear</span><span class="q-desc">晴朗天气</span>
+                </button>
+                <!-- 带参数：点击弹极简输入框 -->
+                <button type="button" class="quick-btn quick-btn-arg" data-cmd="say" data-arg="1">
+                    <span class="q-icon">📢</span><span class="q-label">say</span><span class="q-desc">全服广播</span>
+                </button>
+                <button type="button" class="quick-btn quick-btn-danger" data-cmd="op" data-arg="1">
+                    <span class="q-icon">🔑</span><span class="q-label">op</span><span class="q-desc">给予管理员</span>
+                </button>
+                <button type="button" class="quick-btn quick-btn-arg" data-cmd="kick" data-arg="1">
+                    <span class="q-icon">👢</span><span class="q-label">kick</span><span class="q-desc">踢出玩家</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 带参数指令的极简输入框 -->
+    <div class="quick-modal" id="quick-modal" aria-hidden="true">
+        <div class="quick-modal-box">
+            <div class="quick-modal-title" id="quick-modal-title">输入参数</div>
+            <input type="text" id="quick-modal-input" placeholder="请输入..." spellcheck="false" />
+            <div class="quick-modal-actions">
+                <button type="button" id="quick-modal-cancel">取消</button>
+                <button type="button" class="q-send" id="quick-modal-send">发送</button>
             </div>
         </div>
     </div>
@@ -528,22 +658,120 @@
             // V3.5.19：这里发的是「Minecraft 控制台指令」，必须走 /api/console。
             // 旧实现走 /api/exec（= 执行 wow 子命令），所以敲 list 会被当成 `wow list`，
             // 回一句 unknown command —— 这正是需求里说的「Unknown command」。
-            async function sendConsoleCommand(raw) {
+            async function sendConsoleCommand(raw, options = {}) {
                 const cmd = String(raw == null ? '' : raw).replace(/[\r\n]+/g, ' ').trim();
-                if (!cmd) return;
+                if (!cmd) return false;
+                const echo = options.echo !== false;
                 consoleInput.value = '';
-                appendConsole(`> ${cmd}`, 'user');
+                if (echo) appendConsole(`> ${cmd}`, 'user');
 
                 if (!serverRunning) {
                     appendConsole('服务器未运行，指令未发送。请先点击「启动」。', 'system');
-                    return;
+                    return false;
                 }
                 try {
                     await apiPost('/api/console', { line: cmd });
+                    return true;
                 } catch (e) {
                     appendConsole(`发送失败: ${e.message}`, 'system');
+                    return false;
                 }
             }
+
+            // ==================== MC 快捷指令面板 ====================
+            const quickToast = document.getElementById('quick-toast');
+            const quickGrid = document.getElementById('quick-grid');
+            const quickModal = document.getElementById('quick-modal');
+            const quickModalTitle = document.getElementById('quick-modal-title');
+            const quickModalInput = document.getElementById('quick-modal-input');
+            let quickToastTimer = null;
+            let pendingQuickCmd = null;
+
+            const ARG_HINTS = {
+                say: { title: '📢 全服广播 — 输入广播内容', placeholder: '例如：服务器将于 5 分钟后重启' },
+                op:  { title: '🔑 给予管理员 — 输入玩家 ID', placeholder: '例如：Steve' },
+                kick:{ title: '👢 踢出玩家 — 输入玩家 ID', placeholder: '例如：Steve' }
+            };
+
+            /** 在按钮上方弹一个短暂的绿色 Toast */
+            function showQuickToast(msg) {
+                if (!quickToast) return;
+                quickToast.textContent = msg;           // textContent，绝不拼 HTML
+                quickToast.classList.add('show');
+                if (quickToastTimer) clearTimeout(quickToastTimer);
+                quickToastTimer = setTimeout(() => quickToast.classList.remove('show'), 1800);
+            }
+
+            /** 真正发送快捷指令并给绿色反馈 */
+            async function runQuickCommand(cmd) {
+                const ok = await sendConsoleCommand(cmd);
+                if (ok) showQuickToast('✅ 指令已发送：' + cmd);
+            }
+
+            function openQuickModal(cmd) {
+                pendingQuickCmd = cmd;
+                const hint = ARG_HINTS[cmd] || { title: '输入参数', placeholder: '请输入...' };
+                if (quickModalTitle) quickModalTitle.textContent = hint.title;
+                if (quickModalInput) {
+                    quickModalInput.value = '';
+                    quickModalInput.placeholder = hint.placeholder;
+                }
+                if (quickModal) {
+                    quickModal.classList.add('open');
+                    quickModal.setAttribute('aria-hidden', 'false');
+                }
+                setTimeout(() => { if (quickModalInput) quickModalInput.focus(); }, 0);
+            }
+
+            function closeQuickModal() {
+                pendingQuickCmd = null;
+                if (quickModal) {
+                    quickModal.classList.remove('open');
+                    quickModal.setAttribute('aria-hidden', 'true');
+                }
+            }
+
+            async function submitQuickModal() {
+                const cmd = pendingQuickCmd;
+                const arg = String(quickModalInput && quickModalInput.value || '').replace(/[\r\n]+/g, ' ').trim();
+                if (!cmd || !arg) {
+                    if (quickModalInput) quickModalInput.focus();
+                    return;
+                }
+                // 安全红线：op 必须弹窗二次确认，显示目标玩家
+                if (cmd === 'op') {
+                    const confirmed = window.confirm('⚠️ 你确定要把管理员权限交给 ' + arg + ' 吗？');
+                    if (!confirmed) return;
+                }
+                const full = cmd + ' ' + arg;
+                closeQuickModal();
+                await runQuickCommand(full);
+            }
+
+            if (quickGrid) {
+                quickGrid.addEventListener('click', (e) => {
+                    const btn = e.target && e.target.closest ? e.target.closest('.quick-btn') : null;
+                    if (!btn) return;
+                    const cmd = btn.dataset.cmd;
+                    const hasArg = btn.dataset.arg === '1';
+                    if (hasArg) openQuickModal(cmd);
+                    else runQuickCommand(cmd);           // 无参数：直接发送
+                });
+            }
+            const qCancel = document.getElementById('quick-modal-cancel');
+            const qSend = document.getElementById('quick-modal-send');
+            if (qCancel) qCancel.addEventListener('click', closeQuickModal);
+            if (qSend) qSend.addEventListener('click', submitQuickModal);
+            if (quickModal) quickModal.addEventListener('click', (e) => {
+                if (e.target === quickModal) closeQuickModal();   // 点遮罩关闭
+            });
+            if (quickModalInput) quickModalInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') { e.preventDefault(); submitQuickModal(); }
+                else if (e.key === 'Escape') { e.preventDefault(); closeQuickModal(); }
+            });
+            document.addEventListener('keydown', (e) => {
+                if ((e.key === 'Escape') && quickModal && quickModal.classList.contains('open')) closeQuickModal();
+            });
 
             // ==================== 事件绑定 ====================
             startBtn.addEventListener('click', () => serverAction('start'));
@@ -559,14 +787,6 @@
                     e.preventDefault();
                     sendConsoleCommand(consoleInput.value);
                 }
-            });
-
-            // 快速命令标签
-            document.querySelectorAll('.cmd-tag').forEach(el => {
-                el.addEventListener('click', () => {
-                    const cmd = el.dataset.cmd;
-                    if (cmd) sendConsoleCommand(cmd);
-                });
             });
 
             // ==================== 初始化 ====================
