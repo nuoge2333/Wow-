@@ -197,7 +197,9 @@ Wow~ 是一个**散装项目**，它没有编译成 `.exe`、`.deb` 等可执行
 
 如果你想制作一个更好的版本，欢迎 **Fork** 本仓库，但请在遵守 **MPL2.0 许可证** 的前提下进行（详见 [版权声明](#-版权声明)）。
 
-## 📄 版权声明
+## 📢 声明与社区公约
+
+### 📄 1. 版权声明
 
 Copyright © 2025-2026 nuoge
 
@@ -211,7 +213,7 @@ Copyright © 2025-2026 nuoge
 因此**你已经获得的旧版本副本，永久享有 MIT 赋予的全部权利**（包括闭源再分发），
 这一点不会因本次变更而改变。
 
-以下是本项目的附加免责声明（仅作免责，不构成对 MPL2.0 所授予权利的限制或附加条件）
+#### 附加免责声明（使用前请阅读，仅作免责，不构成对 MPL2.0 所授予权利的限制或附加条件）
 ```
 ## Additional Disclaimer (Please read before use):
 
@@ -223,25 +225,6 @@ It is the user's sole responsibility to verify the integrity of the software bef
 running it. Official SHA-256 checksums are published alongside each release; you can
 download them from the release page of the official repository.
 ```
-以下为许可证与免责声明的中文参考译本。由于部分措辞在中文语境中没有完全对应的
-词汇，本译本不能做到 100% 准确，**仅作参考，不具有任何法律效力**；
-法律效力以 [./LICENSE](LICENSE) 中 MPL2.0 英文原版为准。
-
-Mozilla 公共许可证 第二版
-
-（本中文译本为 MPL2.0 的参考译文，条文含义以英文原文为准，此处不逐条重述。
-核心要点如下：）
-
-- **文件级 copyleft**：你修改过的**文件**必须以 MPL2.0 公开其源代码；
-  未修改的文件、以及与之组合的其他代码，可以采用其他许可。
-- **允许更大的作品**：你可以把本软件与其他代码组合成"更大作品"（Larger Work）
-  并按其自选条款分发，只要对本软件部分继续履行 MPL2.0 的义务。
-- **允许闭源集成**：与 GPL 不同，MPL2.0 不要求你的整个项目开源，
-  只要求被修改的 MPL 文件开源。
-- **专利授权**：每位贡献者向你授予其贡献相关的专利许可。
-- **无担保**：本软件按"现状"提供，不附带任何明示或暗示的担保。
-
-## 附加免责声明（使用前请阅读）：
 
 作者（nuoge）对因使用本软件（包括被修改过的、非官方的或错误分发的副本）
 而引起的任何数据丢失、系统崩溃、安全漏洞或其他损害不承担任何责任。
@@ -249,11 +232,46 @@ Mozilla 公共许可证 第二版
 用户有责任在运行软件前自行验证其完整性。官方 SHA-256 校验和随每个版本一同发布，
 可从官方仓库的 Release 页面下载。
 
+### 🤖 2. 关于 AI Agent 驱动开发的声明
+本项目为 **AI Agent 驱动** 的开源项目，大部分代码由 AI 协助完成。尽管在公测前，作者（人类）进行了大量真实的物理环境测试，且提示词经过了严密的逻辑规划，但受限于 AI 的不可控性，仍**不能保证本项目在任何环境下绝对稳定，也无法完全排除未知漏洞的存在**。（即使是人写的也会这样，但AI的不稳定性可能更大些）
+
+由于本项目代码量较大，作者因个人精力限制无法做到逐行审查。若你在使用过程中发现严重 Bug，且在查阅文档无果的情况下，无论你能否定位到相关代码，敬请批评指正并提交 Issue。
+
+**⚠️ 提交 Issue 的底线要求：**
+请务必附带以下信息，否则我们将无法协助排查：
+1. 你的使用环境（如 Windows 11 / Ubuntu 22.04 / Termux）及已知的环境限制；
+2. Minecraft 服务端的最新日志；
+3. Wow~ 的运行日志（或终端报错截图）。
+*注：对于缺乏任何上下文、纯粹发泄情绪的言论，我们将一律不做有效建议或忽略。*
+
+### 🤝 3. 社区分享与公关公约
+如果你认为本项目对你的开服工作起到了较大的帮助，非常欢迎你向朋友宣传与分享！
+
+但**强烈建议并请求**：请不要在公开社交平台（如 B站、抖音、小红书、视频号等；QQ/微信等即时通信工具不在此限）使用**“吊打某某”、“某某的末路”、“完爆某某”**等具有强烈情绪化且贬低其他项目的措辞。
+
+Wow~ 可能在某些细节上考虑得当而具有优势，但也必然包含众多缺点。其他启动器、云服务商和开服工具（如 Sea Lantern、简幻欢、MCSManager 等）都具有自身不可替代的独特性与优势，它们都是 Minecraft 社区不可或缺的组成部分。
+
+此类表达不仅容易引发不必要的公关灾难和舆论争议，也对你自身的网络形象无益，还会给 Wow~ 招致无端的攻击（参考业界著名的“世嘉广告”公关翻车事件）。
+
+---
+
+## 🔗 友情链接与生态致谢
+
+- [MineBBS](https://www.minebbs.com/) —— 国内活跃的 Minecraft 开发者与服主交流社区。
+- [Minecraft Wiki](https://zh.minecraft.wiki/) —— 最权威的 Minecraft 原版机制与数据查询百科。
+- [MC百科 (mcmod.cn)](https://www.mcmod.cn/) —— 查模组资料、找整合包，国内服主与玩家的不二之选。
+<br>
+- [PCL2 (Plain Craft Launcher)](https://github.com/Hex-Dragon/PCL2)
+- [HMCL](https://hmcl.huangyuhui.net/) —— 伟大的启动器，wow 的许多设计灵感来源于它们。
+<br>
+- [Modrinth](https://modrinth.com/)
+- [CurseForge](https://www.curseforge.com/)—— 全球最大的模组与整合包分发平台。
+
 ---
 
 ## 🙏 致谢
 
-- [BMCLAPI2](https://bmclapi2.bangbang93.com) —— 国内 Minecraft 下载镜像
+- [BMCLAPI2](https://bmclapi2.bangbang93.com) —— 提供极速的国内 Minecraft 镜像服务，感谢 Bangbang93！
 - [authlib-injector](https://authlib-injector.yushi.moe) —— 外置登录支持
 - [Terracotta｜陶瓦联机](https://github.com/burningtnt/Terracotta) —— 联机 / 内网穿透支持（基于 EasyTier，AGPLv3）；wow~ 通过其本地 HTTP API 驱动，未修改其二进制
 - [Mojang](https://www.minecraft.net) —— Minecraft 游戏本身
