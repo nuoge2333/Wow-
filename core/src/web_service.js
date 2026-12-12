@@ -3783,7 +3783,7 @@ function readProcessMetrics(pid) {
 /**
  * Windows 进程指标（CPU / 内存 / 运行时长）。
  * 数据源：PowerShell Get-Process（Win10/11 内置，无需额外依赖）。
- *  - CPU：读进程累计 CPU 秒数，两次采样按墙钟差 + 核心数算占用率（仪表盘 5s 轮询一次，天然满足双采样）。
+ *  - CPU：读进程累计 CPU 秒数，两次采样按墙钟差 + 核心数算占用率（仪表盘指标 0.5s 轮询一次，天然满足双采样）。
  *  - 内存：WorkingSet64（工作集字节）。
  *  - 运行时长：DateTime.Now - StartTime。
  * 任何异常一律返回 null，由 /api/metrics 回退到 0 占位，绝不让面板报错。

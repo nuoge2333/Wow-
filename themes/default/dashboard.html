@@ -430,6 +430,7 @@
             const statPlayers = document.getElementById('stat-players');
 
             let statusPollTimer = null;
+            let metricsPollTimer = null;
             let fallbackLogTimer = null;
             let currentScheme = '--';
             let serverRunning = false;
@@ -551,23 +552,32 @@
                         currentScheme = status.scheme;
                         statScheme.textContent = currentScheme;
                     }
-
-                    // 运行指标（CPU / 内存 / 时长 / 人数）
-                    try {
-                        const m = await apiGet('/api/metrics');
-                        statCpu.textContent = m.cpu || '0%';
-                        statMem.textContent = m.memory || '0 MB';
-                        statUptime.textContent = m.uptime || '0s';
-                        statPlayers.textContent = m.players || 0;
-                        // 网络流量：后端跨平台整机差分采样（Linux /proc/net/dev、
-                        // Windows PowerShell Get-NetAdapterStatistics、macOS netstat -ibn）
-                        statNet.textContent = (m.netIn && m.netOut)
-                            ? `${m.netIn} / ${m.netOut}`
-                            : '—';
-                    } catch (e) { /* 指标拿不到不影响状态展示 */ }
                 } catch (e) {
                     console.warn('更新仪表盘失败:', e);
                 }
+            }
+
+            // ==================== 更新运行指标（CPU / 内存 / 时长 / 人数 / 网络） ====================
+            // 半秒刷新一次：CPU / 内存走独立高频轮询，不再跟 5 秒的状态刷新绑在一起。
+            // 后端各平台按每次请求实时采样：Linux 读 /proc，Windows PowerShell 差分采 CPU，
+            // 网络流量为整机差分速率——0.5s 窗口天然满足差分采样的「两次采样」要求。
+            let metricsInFlight = false;
+            async function updateMetrics() {
+                if (metricsInFlight) return; // 上一次请求还没回来就跳过，避免请求堆积
+                metricsInFlight = true;
+                try {
+                    const m = await apiGet('/api/metrics');
+                    statCpu.textContent = m.cpu || '0%';
+                    statMem.textContent = m.memory || '0 MB';
+                    statUptime.textContent = m.uptime || '0s';
+                    statPlayers.textContent = m.players || 0;
+                    // 网络流量：后端跨平台整机差分采样（Linux /proc/net/dev、
+                    // Windows PowerShell Get-NetAdapterStatistics、macOS netstat -ibn）
+                    statNet.textContent = (m.netIn && m.netOut)
+                        ? `${m.netIn} / ${m.netOut}`
+                        : '—';
+                } catch (e) { /* 指标拿不到不影响状态展示 */ }
+                finally { metricsInFlight = false; }
             }
 
             // ==================== 日志：WebSocket 实时推送 ====================
@@ -793,14 +803,18 @@
             async function init() {
                 consoleBox.innerHTML = '';
                 await updateDashboard();
+                await updateMetrics();
                 await loadHistory();
                 connectSocket();
 
+                // 状态低频（5s）、指标高频（0.5s）：CPU / 内存 / 网络半秒刷新
                 statusPollTimer = setInterval(updateDashboard, 5000);
+                metricsPollTimer = setInterval(updateMetrics, 500);
             }
 
             window.addEventListener('beforeunload', () => {
                 if (statusPollTimer) clearInterval(statusPollTimer);
+                if (metricsPollTimer) clearInterval(metricsPollTimer);
                 if (fallbackLogTimer) clearInterval(fallbackLogTimer);
                 if (socket) socket.close();
             });

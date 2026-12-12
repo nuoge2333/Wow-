@@ -127,6 +127,26 @@
 
 ---
 
+## [未发版修复] — 2026-12-12：仪表盘 CPU / 内存改为 0.5 秒刷新
+
+> 按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行并入正式版本号。
+> 本次只提交 + 双端推送，不升版本号、不打 tag、不发 Release。
+
+- **前端拆分刷新频率**：仪表盘此前 CPU / 内存 / 网络 / 时长 / 人数与服务器状态绑在
+  同一个 5 秒轮询里，数字跳动迟钝。现在拆成两条独立定时器：
+  - `updateDashboard()` 只取 `/api/status`（状态 / PID / scheme / 控制台通道），保持 **5 秒**；
+  - 新增 `updateMetrics()` 只取 `/api/metrics`，用 `metricsPollTimer = setInterval(updateMetrics, 500)`
+    按 **0.5 秒**刷新 CPU / 内存 / 网络 / 时长 / 人数，并在 `init()` 首次立即拉取。
+  - 加 `metricsInFlight` 在途锁：上一次请求未回就跳过，避免高频轮询堆积请求；
+    `beforeunload` 同步清理新定时器。
+- **后端无需改动**：`/api/metrics` 每次请求都实时采样（Linux 读 `/proc`、Windows PowerShell
+  差分算 CPU、网络整机差分速率），0.5s 窗口天然满足差分采样的「两次采样」要求；
+  仅同步 Windows 采样注释由「5s 轮询」改为「0.5s 轮询」。
+- **测试 / 同步**：新增 `metrics_poll_500ms`（13 项）锁定拆分 / 频率 / 在途锁 / 双副本 /
+  语法；`web/dashboard.html` 与 `themes/default/dashboard.html` 双副本逐字节同步。
+
+---
+
 ## [未发版修复] — 2026-12-05：P0 紧急修复（Web 启动横幅拦截 / TUI 帧锁 / 依赖检测）
 
 > 按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行并入正式版本号。
