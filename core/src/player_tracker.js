@@ -27,6 +27,9 @@ const MAX_TAIL_BYTES = 5 * 1024 * 1024;
 /** MC 日志里玩家加入的那一行 */
 const JOIN_RE = /([a-zA-Z0-9_]{3,16}) joined the game/;
 
+/** MC 日志里玩家退出的那一行（含 left the game / lost connection） */
+const LEAVE_RE = /([a-zA-Z0-9_]{3,16}) (?:left the game|lost connection)/;
+
 /**
  * 从日志尾部流式提取玩家 ID（去重，保持出现顺序）。
  * @param {string} logPath
@@ -62,6 +65,88 @@ function collectJoinedIds(logPath, start) {
         });
         stream.on('error', reject);
     });
+}
+
+/**
+ * 纯函数：按时间顺序重放 joined / left 事件，得出「当前在线」玩家名。
+ * 重复 join 幂等；leave 会移除；只认合法 MC ID（3-16 位字母数字下划线）。
+ * 供陶瓦联机页展示「已加入房间的玩家」——加入陶瓦房间即连进本 MC 服务端，
+ * 因此在线玩家就是已进房的玩家。
+ * @param {string[]} lines 按时间顺序的日志行
+ * @returns {string[]} 当前在线玩家名（保持最后一次加入的顺序）
+ */
+function computeOnlineFromLines(lines) {
+    const online = new Set();
+    for (const line of lines) {
+        const join = JOIN_RE.exec(line);
+        if (join) {
+            if (online.has(join[1])) online.delete(join[1]); // 先删再加，更新顺序
+            online.add(join[1]);
+            continue;
+        }
+        const leave = LEAVE_RE.exec(line);
+        if (leave) online.delete(leave[1]);
+    }
+    return [...online];
+}
+
+/**
+ * 从日志尾部流式统计「当前在线」玩家名（陶瓦联机页用）。
+ * 只从末尾回溯窗口读取，遵守铁律③——绝不整文件 readFileSync。
+ * @param {string} logPath
+ * @param {number} start 起始字节偏移
+ * @returns {Promise<string[]>}
+ */
+function collectOnlinePlayers(logPath, start) {
+    return new Promise((resolve, reject) => {
+        const lines = [];
+        let carry = '';
+        let dropFirstLine = start > 0;
+
+        const stream = fs.createReadStream(logPath, { start, encoding: 'utf8' });
+        stream.on('data', (chunk) => {
+            const text = carry + chunk;
+            const parts = text.split(/\r?\n/);
+            carry = parts.pop() || '';
+            for (let i = 0; i < parts.length; i++) {
+                if (dropFirstLine) { dropFirstLine = false; continue; }
+                lines.push(parts[i]);
+            }
+        });
+        stream.on('end', () => {
+            if (carry && !dropFirstLine) lines.push(carry);
+            resolve(computeOnlineFromLines(lines));
+        });
+        stream.on('error', reject);
+    });
+}
+
+/**
+ * 读取当前激活方案（或指定方案）的在线玩家名列表。
+ * 日志不存在 / 读取失败时安全返回空数组，绝不让联机页报错。
+ * @param {string} [schemeName]
+ * @param {Object} [opts]
+ * @param {Object} [opts.playerManager] 注入 PlayerManager（测试用）
+ * @param {number} [opts.maxTailBytes] 覆盖回溯窗口（测试用）
+ * @returns {Promise<string[]>}
+ */
+async function listOnlinePlayers(schemeName, opts = {}) {
+    try {
+        const pm = opts.playerManager || new PlayerManager({
+            schemeManager: opts.schemeManager,
+            server: opts.server
+        });
+        const name = pm.resolveScheme(schemeName);
+        const logPath = path.join(pm.getSchemeDir(name), 'logs', 'latest.log');
+        if (!fs.existsSync(logPath)) return [];
+
+        const size = fs.statSync(logPath).size;
+        const maxTail = opts.maxTailBytes || MAX_TAIL_BYTES;
+        const start = Math.max(0, size - maxTail);
+        return await collectOnlinePlayers(logPath, start);
+    } catch (e) {
+        return [];
+    }
 }
 
 /**
@@ -120,6 +205,10 @@ module.exports = {
     scanScheme,
     recordPlayers,
     collectJoinedIds,
+    computeOnlineFromLines,
+    collectOnlinePlayers,
+    listOnlinePlayers,
     JOIN_RE,
+    LEAVE_RE,
     MAX_TAIL_BYTES
 };

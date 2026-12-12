@@ -127,6 +127,36 @@
 
 ---
 
+## [未发版修复] — 2026-12-12：陶瓦联机页显示已加入玩家 + server stop 优雅关闭
+
+> 按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行并入正式版本号。
+> 本次只提交 + 双端推送，不升版本号、不打 tag、不发 Release。
+
+- **任务一：陶瓦联机页「已加入房间的玩家」**
+  - `player_tracker.js` 新增 `computeOnlineFromLines()`（重放 joined / left / lost connection
+    事件得出在线集合，重复 join 幂等）与流式 `listOnlinePlayers()`（沿用铁律③尾部回溯，
+    不整文件 readFileSync），日志缺失安全返回空数组。
+  - `web_service.js` 新增 `GET /api/lan/players?scheme=`，返回 `{ success, scheme, players[] }`。
+  - `web/lan.html` 新增玩家列表卡片（chip 展示 + 人数），每 5 秒轮询、开/关房即时刷新；
+    玩家名用 `textContent` 写入防 XSS。双副本逐字节同步。
+  - 说明：加入陶瓦房间即连进本 MC 服务端，故在线玩家就是已进房玩家。
+- **任务二：server stop 跨进程优雅关闭，杜绝强杀 / 无后续日志**
+  - 根因：CLI 执行 `server stop` 时若 MC 由 Web 进程启动，本进程没有 `child.stdin`，
+    `sendCommand('stop')` 返回 false，旧逻辑直接 `process.kill(pid, 'SIGTERM')`——Windows 下
+    等价于 TerminateProcess，MC 来不及保存世界、也没有退出日志；且 CLI 进程无 child，
+    `child.on('exit')` 的「✅ 服务器已停止」不会触发，面板于是看不到任何后续日志。
+  - 修复：`stop()` 跨进程时先查 console relay 心跳（`isConsoleRelayAlive`），存活则
+    `enqueueConsoleCommand('stop')` 把原生 stop 投递给持有 stdin 的 Web 进程，让 MC 走
+    标准关服流程（保存世界 + 完整日志）；仅在 relay 不可用 / 投递失败时才降级 SIGTERM，
+    并在日志中明示「可能跳过世界保存」；超时仍保留 SIGKILL 兜底。
+  - 关闭过程日志（正在停止 / 等待保存 / 已停止 / 异常退出）经 `log_manager.system()` 推送到
+    Web 面板日志区，不再只留在终端；保留 `_stopping` 幂等 / `_cleanLogsOnStop` /
+    `_markIntendedShutdown` 既有契约。
+- **测试 / 文档**：新增 `lan_online_players`（16 项）、`server_stop_graceful`（12 项）；
+  `docs/net/API.md` 补充 `/api/lan/players` 说明。
+
+---
+
 ## [未发版修复] — 2026-12-12：仪表盘 CPU / 内存改为 0.5 秒刷新
 
 > 按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行并入正式版本号。

@@ -654,8 +654,11 @@ Body `{ "scheme": "alpha", "id": "Steve" }`。运行时走控制台中继队列 
 | `POST /api/lan/host` | 开房。请求体可带 `{ "roomCode": "自定义房间号" }`。返回 `{ success, roomCode, port }` |
 | `POST /api/lan/stop` | 关闭房间 |
 | `GET /api/lan/status` | 查询状态：`{ running, roomCode, port, pid, state, meta }` |
+| `GET /api/lan/players?scheme=<name>` | 已加入房间（=服务端在线）的玩家名列表：`{ success, scheme, players: string[] }`。从方案 `logs/latest.log` 尾部重放 joined/left 事件得出，`scheme` 缺省用当前激活方案 |
 
 > 开房前会自检本机 Minecraft 服务端端口（默认 25565，取自 `server.properties`）是否在监听，未监听则报错提示先 `wow server start`。
+>
+> 「已加入房间的玩家」= 当前连进 Minecraft 服务端的在线玩家：加入陶瓦房间即连入本服务端，故联机页每 5 秒取一次在线名单展示。日志不存在或解析失败时返回空数组，不影响开房。
 
 
 ---

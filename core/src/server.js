@@ -1777,12 +1777,17 @@ class ServerManager {
             if (isManualStop) {
                 console.log('✅ 服务器已停止');
                 logger.info(`Minecraft 进程已正常停止（退出码 ${code}）`);
+                // P0：把停止确认推给 Web 面板日志区——Web 启服场景下，本进程持有 MC，
+                // 这条确认只 console.log 会留在终端，面板看不到「已停止」的后续日志。
+                try { require('./log_manager').system('✅ 服务器已停止'); } catch (e) { /* 降级 */ }
             } else {
                 console.log('❌ 服务器异常退出');
                 logger.erro(`Minecraft 进程异常退出（退出码 ${code}，信号 ${signal || '无'}），疑似崩溃`);
                 logger.markCrash();
                 // 强制本地初级诊断（纯本地正则 + 模组扫描，不联网）。
                 this._diagnoseCrash(code);
+                // P0：异常退出同样推一条给 Web 面板日志区。
+                try { require('./log_manager').system('❌ 服务器异常退出'); } catch (e) { /* 降级 */ }
             }
             if (isInteractive) {
                 console.log('⏹ 服务器已停止（或崩溃），已返回主视图。');
@@ -1999,15 +2004,40 @@ class ServerManager {
             const pid = this._readPid();
             console.log('正在停止服务器...');
             logger.impt('正在停止服务器...');
+            // P0：关闭过程日志同时推给 Web 面板——否则 Web 启服、CLI 执行 stop 时，
+            // 终端这边看得见「正在停止」，Web 仪表盘日志区却什么都看不到。
+            // log_manager 经全局单例路由（写文件 + 推 Web + 终端闸门），惰性加载避免循环依赖。
+            const note = (text) => {
+                try { require('./log_manager').system(text); }
+                catch (e) { /* 路由器不可用时静默降级，console.log 已覆盖终端 */ }
+            };
+            note('正在停止服务器...');
 
             // 同一进程：优先通过 stdin 发送 stop 命令（Minecraft 会优雅保存并退出）
             const sent = this.sendCommand('stop');
             let exited = false;
             if (sent) {
                 exited = await waitForExit(() => this.isRunning(), '正在等待服务器保存世界');
-            } else if (pid && this._isProcessAlive(pid)) {
-                // 跨进程：无法通过 stdin，使用 SIGTERM（Minecraft 会优雅退出）
+            } else if (ServerManager.isConsoleRelayAlive && ServerManager.isConsoleRelayAlive()) {
+                // P0 跨进程优雅停止：CLI 执行 stop 但 MC 由 Web 进程启动时，本进程没有
+                // child.stdin，sendCommand 返回 false。此时若 Web 的控制台中继仍在心跳，
+                // 说明有人持有 MC 的 stdin——把原生 `stop` 指令投递进中继队列，由持有方
+                // 写 stdin，让 MC 走标准关服流程（保存世界 + 完整退出日志），绝不 SIGTERM 强杀。
+                note('跨进程模式：检测到控制台中继，投递原生 stop 指令（优雅关服）...');
+                const queued = ServerManager.enqueueConsoleCommand('stop');
+                if (queued) {
+                    exited = await waitForExit(() => this._isProcessAlive(pid), '正在等待服务器保存世界');
+                } else {
+                    note('控制台中继投递失败，降级为信号停止...');
+                }
+            }
+            if (!exited && pid && this._isProcessAlive(pid)) {
+                // 兜底：中继不可用 / 投递失败才走 SIGTERM。
+                // Windows 下 Node 的 process.kill(SIGTERM) 等价于 TerminateProcess，
+                // MC 来不及保存世界、也没有后续日志——这正是「强杀」观感的来源，
+                // 因此仅作为最后手段，并在日志里明确说明。
                 try {
+                    note('未能投递 stop 指令，发送 SIGTERM 信号（可能跳过世界保存）...');
                     console.log('跨进程模式：发送 SIGTERM 信号...');
                     process.kill(pid, 'SIGTERM');
                     exited = await waitForExit(() => this._isProcessAlive(pid), '正在等待服务器保存世界');

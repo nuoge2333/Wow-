@@ -2421,6 +2421,24 @@ function startWeb(options = {}) {
         }
     });
 
+    /**
+     * GET /api/lan/players —— 已加入陶瓦房间（=当前在线）的玩家名列表。
+     * 加入陶瓦房间即连进本 MC 服务端，故在线玩家就是已进房的玩家。
+     * 数据源：方案 logs/latest.log 尾部重放 joined/left 事件（player_tracker）。
+     */
+    app.get('/api/lan/players', async (req, res) => {
+        try {
+            const tracker = require('./player_tracker');
+            const { PlayerManager } = require('./player_manager');
+            const pm = new PlayerManager();
+            const scheme = pm.resolveScheme(req.query.scheme);
+            const players = await tracker.listOnlinePlayers(scheme, { playerManager: pm });
+            res.json({ success: true, scheme, players });
+        } catch (e) {
+            res.json({ success: true, players: [] });
+        }
+    });
+
     // ===== 文件管理（V3.5.6）=====
     // 所有路径严格限制在服务器（方案）运行目录内，详见 file_manager.js
     // V3.5.19：支持 ?scheme= 指定方案（文件管理器右上角的方案下拉框），

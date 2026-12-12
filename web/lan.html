@@ -34,6 +34,16 @@
         .lan-actions { margin: 18px 0; display: flex; gap: 12px; flex-wrap: wrap; }
         .lan-meta { font-size: 13px; color: #8899aa; margin-top: 6px; }
         .lan-meta b { color: #cdd9e5; }
+        .lan-players { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; min-height: 28px; }
+        .lan-player-chip {
+            display: inline-flex; align-items: center; gap: 6px;
+            background: #14202e; border: 1px solid #2a3a5e; border-radius: 16px;
+            padding: 5px 12px; color: #cdd9e5; font-size: 13px;
+        }
+        .lan-player-chip::before {
+            content: ''; width: 8px; height: 8px; border-radius: 50%; background: #4CAF50;
+        }
+        .lan-players-empty { color: #667788; font-size: 13px; font-style: italic; }
     </style>
 </head>
 <body>
@@ -63,6 +73,16 @@
                     好友无需公网 IP。让对方在 <b>PCL / HMCL / BakaXL / FCL</b> 启动器中选择「加入陶瓦房间」，
                     输入上面的房间号即可加入你的 Minecraft 服务端。
                 </div>
+            </div>
+        </div>
+
+        <div class="card" style="margin-top:14px;">
+            <div class="card-body">
+                <div class="card-title">已加入房间的玩家 <span id="playerCount" style="color:#8899aa;font-weight:normal;">(0)</span></div>
+                <div class="lan-players" id="playerList">
+                    <span class="lan-players-empty">暂无玩家加入</span>
+                </div>
+                <div class="lan-hint">玩家通过陶瓦房间连进 Minecraft 服务端后会自动出现在这里（每 5 秒刷新）。</div>
             </div>
         </div>
 
@@ -122,6 +142,31 @@
                     setStatus(false, '未开房');
                     showMsg('状态查询失败: ' + e.message, true);
                 }
+                refreshPlayers();
+            }
+
+            // 已加入房间的玩家（=服务端在线玩家），每 5 秒跟随状态刷新一次
+            async function refreshPlayers() {
+                try {
+                    const r = await api('/lan/players');
+                    const list = Array.isArray(r.players) ? r.players : [];
+                    $('playerCount').textContent = '(' + list.length + ')';
+                    const box = $('playerList');
+                    box.innerHTML = '';
+                    if (!list.length) {
+                        const empty = document.createElement('span');
+                        empty.className = 'lan-players-empty';
+                        empty.textContent = '暂无玩家加入';
+                        box.appendChild(empty);
+                        return;
+                    }
+                    for (const name of list) {
+                        const chip = document.createElement('span');
+                        chip.className = 'lan-player-chip';
+                        chip.textContent = String(name); // textContent 防 XSS
+                        box.appendChild(chip);
+                    }
+                } catch (e) { /* 玩家列表拿不到不影响开房 */ }
             }
 
             $('btnHost').addEventListener('click', async function () {
@@ -157,6 +202,8 @@
                         setStatus(false, '已关房');
                         $('roomCode').textContent = '—';
                         $('roomMeta').textContent = '';
+                        $('playerCount').textContent = '(0)';
+                        $('playerList').innerHTML = '<span class="lan-players-empty">暂无玩家加入</span>';
                         showMsg('已关闭联机房间。');
                     } else {
                         showMsg('关房失败: ' + (r.error || '未知错误'), true);
@@ -169,6 +216,8 @@
             });
 
             refresh();
+            // 玩家列表常驻轮询（5s）：与开房状态无关，服务端在线即可显示
+            setInterval(refreshPlayers, 5000);
         })();
     </script>
 </body>
