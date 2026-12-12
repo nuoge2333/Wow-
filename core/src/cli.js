@@ -19,6 +19,11 @@
  *   （命令本身仍可正常使用，完整命令清单见 docs/COMMANDS.md）。
  */
 
+// P0 紧急修复：依赖缺失检测必须放在所有第三方 require 之前。
+// dependency_guard 仅用 Node 内置模块，缺依赖时给人话提示（cd core && npm install），
+// 而不是满屏 MODULE_NOT_FOUND 堆栈；open 为可选依赖，缺失只警告不阻断。
+require('./dependency_guard').assert();
+
 const { Command } = require('commander');
 const path = require('path');
 const fs = require('fs-extra');
@@ -3180,7 +3185,9 @@ async function autoStartWebIfEnabled() {
         try { status = Web.webStatus() || { running: false }; } catch (e) { status = { running: false }; }
 
         if (!status.running) {
-            const server = Web.startWeb();
+            // P0 紧急修复：自动启动的 Web 横幅绝不 console.log 硬塞终端（撕裂 TUI），
+            // 交给 startWeb 内部走 log_manager 路由（写日志 + 推 Web，TUI 静默）。
+            const server = Web.startWeb({ bannerViaLog: true });
             if (!server) return; // startWeb 已给出人话提示（如未配 token / 端口占用）
             await new Promise((resolve) => {
                 if (server.listening) return resolve();
@@ -3197,9 +3204,13 @@ async function autoStartWebIfEnabled() {
         const host = status.host || '127.0.0.1';
         const port = status.port || config.getConfig('web.port', 8080);
         const lines = interactive.webBannerLines(host, port);
+        // 横幅只注入 TUI 常驻渲染层（drawPage 绘制），绝不在这里 console.log。
         interactive.setWebBanner(lines);
-        // 非 TTY（兼容模式）不会走 drawPage，这里直接打印一次保证可见
-        if (!process.stdin.isTTY) for (const l of lines) console.log(l);
+        // P0 紧急修复：非 TTY（兼容模式）也不再 console.log 复读横幅——
+        // 避免"Web 图形化面板已启动！"框线被打印两遍。自动启动的横幅统一作为
+        // 普通日志交给 log_manager 路由（TUI 静默 / 写日志文件）。
+        const lm = load('./log_manager');
+        if (lm) for (const l of lines) lm.core(l, { noTerminal: true });
     } catch (e) {
         // 自动拉起失败绝不能阻断菜单
     }

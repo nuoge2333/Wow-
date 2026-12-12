@@ -127,6 +127,40 @@
 
 ---
 
+## [未发版修复] — 2026-12-05：P0 紧急修复（Web 启动横幅拦截 / TUI 帧锁 / 依赖检测）
+
+> 按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行并入正式版本号。
+> 本次只提交 + 双端推送，不升版本号、不打 tag、不发 Release。
+
+- **任务一：拦截 Web 启动横幅，杜绝撕裂与复读**
+  - `web_service.js` 的 `startWeb(options)` 新增 `bannerViaLog` 开关与 `bannerLine(line)`：
+    用户主动 `wow web start`（`bannerViaLog=false`）仍 `console.log` 打印一次访问地址；
+    系统初始化 / 自动启动（`bannerViaLog=true`）则把横幅作为普通日志交给 `log_manager.core(line, { noTerminal: true })`
+    路由（写文件 + 推 Web，TUI 模式静默），绝不 `console.log` 硬塞进 TUI 覆盖区。
+  - `server.listen` 回调内所有启动横幅（地址 / 绑定 / 主题 / 静态目录 / 对外安全提示 /
+    局域网地址 / 陶瓦联机提示 / 危险配置警告）统一改走 `bannerLine`。
+  - `cli.js` 自动启动 `autoStartWebIfEnabled()` 改传 `Web.startWeb({ bannerViaLog: true })`，
+    并移除非 TTY 分支的 `console.log(l)` 复读——避免「Web 图形化面板已启动！」框线被打印两遍；
+    横幅只注入 `setWebBanner()` 常驻层，由 `drawPage` 绘制。
+  - `interactive.js` Q10 菜单启动 Web 的横幅同样改走 `log_manager.core(noTerminal)`，不再 `console.log`。
+- **任务二：TUI 渲染全局帧锁**
+  - `tui.js` 新增并导出 `isFrameRendering()`：`frameActive`（单帧 beginFrame~endFrame 同步窗口）
+    或 `screenActive`（整个 TUI 会话）任一为真即为真。
+  - `log_manager.js` 的 `shouldEchoToTerminal()` 把首闸门改为 `if (isFrameRendering()) return false`，
+    帧中**所有 source（含非噪音 core/mc）**一律不写终端，杜绝异步日志挤进
+    `\x1B[H` 归位后的覆盖区留下残字；被拦截仅是不打终端，仍写文件 + 推 Web。
+- **任务三：依赖声明与缺失检测**
+  - `core/package.json` 显式声明两个此前缺失的依赖：`form-data`（`sync_client.js` 直接 require，
+    此前仅靠 axios 传递依赖）与 `open@^8.4.2`（`web_service.js` 自动打开浏览器用 CommonJS require，
+    8.x 保证 `require('open')` 返回函数）；同步更新 `package-lock.json`。
+  - 新建 `core/src/dependency_guard.js`（仅用 Node 内置 fs/path）：主入口在任何第三方 require
+    之前调用 `assert()`，必需依赖缺失时给人话提示「cd core && npm install」后退出，
+    避免满屏 MODULE_NOT_FOUND；`open` 归为可选依赖，缺失只警告降级、不阻断启动。
+- **测试**：新增 `web_banner_guard`（9 项）、`tui_frame_lock`（9 项）、`dependency_guard`（15 项），
+  覆盖横幅分流 / 帧锁闸门 / 依赖检测三类修复。
+
+---
+
 ## [未发版修复] — 2026-12-10：P0 中央集权（日志路由 / 下载单例 / 配置写入合并）
 
 > 按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行并入正式版本号。

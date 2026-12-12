@@ -471,6 +471,16 @@ function authMiddleware(req, res, next) {
 function startWeb(options = {}) {
     const port = options.port || config.getConfig('web.port', 8080);
 
+    // P0 紧急修复：启动横幅的输出方式。
+    // - 用户主动 `wow web start` → bannerViaLog=false → console.log 打印一次（用户要看地址）；
+    // - 系统初始化 / 自动启动（web.run_startup）→ bannerViaLog=true → 横幅作为普通日志交给
+    //   log_manager 路由（写文件 + 推 Web，TUI 模式静默），绝不 console.log 硬塞进 TUI 覆盖区。
+    const bannerViaLog = options.bannerViaLog === true;
+    const bannerLine = (line) => {
+        if (bannerViaLog) logManager.core(line, { noTerminal: true });
+        else console.log(line);
+    };
+
     // V3.5.16：--public / --host 0.0.0.0 显式对外暴露
     // 优先级：显式 --host > --public（等价 0.0.0.0）> 配置 web.host > 默认回环
     let host = options.host;
@@ -3211,20 +3221,20 @@ function startWeb(options = {}) {
     server.listen(port, host, () => {
         isRunning = true;
         const shownHost = (host === '0.0.0.0' || host === '::') ? '127.0.0.1' : host;
-        console.log(`Web 服务已启动: http://${shownHost}:${port}`);
+        bannerLine(`Web 服务已启动: http://${shownHost}:${port}`);
         if (host === '0.0.0.0' || host === '::') {
-            console.log(`  绑定地址: ${host}（所有网卡，局域网/公网可访问）`);
+            bannerLine(`  绑定地址: ${host}（所有网卡，局域网/公网可访问）`);
         } else if (host !== '127.0.0.1' && host !== 'localhost') {
-            console.log(`  绑定地址: ${host}`);
+            bannerLine(`  绑定地址: ${host}`);
         }
-        console.log(`  主题: ${theme}`);
-        console.log(`  静态目录: ${webDir}`);
+        bannerLine(`  主题: ${theme}`);
+        bannerLine(`  静态目录: ${webDir}`);
 
         // V3.5.16：对外暴露时的额外提示
         if (isExposedHost(host)) {
-            console.log('');
-            console.log('  🔒 安全提示：面板已对外暴露，登录校验已启用。');
-            console.log('     请确认 web.auth_password（或 web.auth_token）足够复杂。');
+            bannerLine('');
+            bannerLine('  🔒 安全提示：面板已对外暴露，登录校验已启用。');
+            bannerLine('     请确认 web.auth_password（或 web.auth_token）足够复杂。');
             // 列出可用访问地址（局域网 IP），方便用户复制
             try {
                 const nets = os.networkInterfaces();
@@ -3236,18 +3246,18 @@ function startWeb(options = {}) {
                     }
                 }
                 if (addrs.length) {
-                    console.log('     本机可用访问地址：');
-                    for (const a of addrs) console.log(`       http://${a}:${port}`);
+                    bannerLine('     本机可用访问地址：');
+                    for (const a of addrs) bannerLine(`       http://${a}:${port}`);
                 }
             } catch (e) { /* 枚举网卡失败不影响启动 */ }
-            console.log('');
+            bannerLine('');
         }
 
         // V3.5.16：检测到陶瓦联机已开启 -> 打印虚拟局域网 IP
         try {
             if (Terracotta.isRunning()) {
                 require('./netinfo').buildLanAccessHint({ port }).then(lines => {
-                    for (const line of lines) console.log(line);
+                    for (const line of lines) bannerLine(line);
                 }).catch(() => {});
             }
         } catch (e) { /* 探测失败不影响启动 */ }
@@ -3257,12 +3267,12 @@ function startWeb(options = {}) {
             const { auditDangerousConfig } = require('./command_policy');
             const warnings = auditDangerousConfig();
             if (warnings.length) {
-                console.log('');
-                console.log('  ⚠️  安全提示');
+                bannerLine('');
+                bannerLine('  ⚠️  安全提示');
                 for (const w of warnings) {
-                    console.log(`     • ${w}`);
+                    bannerLine(`     • ${w}`);
                 }
-                console.log('');
+                bannerLine('');
                 logger.warn(`Web 危险配置自检: ${warnings.join(' | ')}`);
             }
         } catch (e) {

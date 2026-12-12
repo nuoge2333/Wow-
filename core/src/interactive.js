@@ -1170,7 +1170,10 @@ action('Q', 10, async (env) => {
     const host = status.host || '127.0.0.1';
     const port = status.port || require('./config').getConfig('web.port', 8080);
     const lines = webBannerLines(host, port);
-    for (const l of lines) console.log(l);
+    // P0 紧急修复：菜单内启动 Web 也在 TUI 画面里，横幅不 console.log 硬挤覆盖区，
+    // 统一交给 log_manager 路由；横幅改为 setWebBanner 常驻，回到 TUI 后由 drawPage 绘制。
+    const lm = require('./log_manager');
+    for (const l of lines) lm.core(l, { noTerminal: true });
     setWebBanner(lines); // 回到 TUI 后横幅常驻最上方
     return false;
 });

@@ -64,15 +64,28 @@ function isTuiActive() {
 }
 
 /**
+ * P0 紧急修复：TUI 帧渲染保护锁是否生效。
+ * true = 正处于 beginFrame()~endFrame() 渲染窗口，或整个 TUI 会话占屏。
+ * 此时任何终端写入都会挤进光标归位后的覆盖区、留下残字，必须一律挂起/丢弃。
+ */
+function isFrameRendering() {
+    try { return require('./tui').isFrameRendering() === true; } catch (e) { return false; }
+}
+
+/**
  * 该 source 是否允许打到终端。
  *
- * - 系统静默模式 / TUI 占屏：一律拦截（终端画面必须保持纯净，任何 source 都不打）；
+ * - 系统静默模式 / TUI 帧渲染中（frameActive）/ TUI 占屏：一律拦截。
+ *   帧渲染锁确保异步日志不会在 \x1B[H 归位后的覆盖窗口里硬挤进一行，撕裂画面；
  * - 非噪音源（mc / core）：其余情况放行；
  * - 噪音源（ws / cli / system）：仅在 :wow 视图放行，:mc / shell 等一律拦截。
+ *
+ * 被拦截 ≠ 丢数据：emit 仍会写文件 + 推 Web，只是这一刻不往终端写。
  */
 function shouldEchoToTerminal(source) {
     if (silentMode) return false;
-    if (isTuiActive()) return false;
+    // P0 帧锁：渲染中的同步窗口一律不写终端（含 frameActive 与整个 TUI 会话）
+    if (isFrameRendering()) return false;
     if (!NOISY_SOURCES.has(source)) return true;
     try { return require('./view_state').is(require('./view_state').VIEW.WOW); }
     catch (e) { return false; }
@@ -187,6 +200,7 @@ module.exports = {
     core,
     shouldEchoToTerminal,
     isTuiActive,
+    isFrameRendering,
     setSilent,
     isSilent,
     setWebBroadcaster,

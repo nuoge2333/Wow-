@@ -903,6 +903,19 @@ function isScreenActive() {
     return screenActive;
 }
 
+/**
+ * P0 紧急修复：TUI 帧渲染保护锁。
+ * true = 当前正处于某一帧的 beginFrame()~endFrame() 渲染过程中（或整个 TUI 占屏）。
+ * 异步日志生产者（log_manager）据此挂起/丢弃终端输出，绝不允许单行文本硬挤进
+ * \x1B[H 归位后的覆盖区域——否则下一帧只覆盖自己那些行，挤进来的孤立行会残留。
+ *
+ * frameActive 只在 drawPage 的同步渲染窗口内为 true（且 plain 兼容模式不开帧）；
+ * screenActive 覆盖整个 TUI 会话。两者任一为真都禁止终端写入。
+ */
+function isFrameRendering() {
+    return frameActive === true || screenActive === true;
+}
+
 module.exports = {
     WIDTH,
     NAV_ITEMS,
@@ -927,5 +940,6 @@ module.exports = {
     askLine,
     markScreenActive,
     isScreenActive,
+    isFrameRendering,
     getLastRenderHeight: () => lastRenderHeight
 };
