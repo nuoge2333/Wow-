@@ -260,12 +260,10 @@ Wow~ 可能在某些细节上考虑得当而具有优势，但也必然包含众
 - [MineBBS](https://www.minebbs.com/) —— 国内活跃的 Minecraft 开发者与服主交流社区。
 - [Minecraft Wiki](https://zh.minecraft.wiki/) —— 最权威的 Minecraft 原版机制与数据查询百科。
 - [MC百科 (mcmod.cn)](https://www.mcmod.cn/) —— 查模组资料、找整合包，国内服主与玩家的不二之选。
-<br>
-- [PCL2 (Plain Craft Launcher)](https://github.com/Hex-Dragon/PCL2)
-- [HMCL](https://hmcl.huangyuhui.net/) —— 伟大的启动器，wow 的许多设计灵感来源于它们。
-<br>
-- [Modrinth](https://modrinth.com/)
-- [CurseForge](https://www.curseforge.com/)—— 全球最大的模组与整合包分发平台。
+- [PCL2 (Plain Craft Launcher)](https://github.com/Hex-Dragon/PCL2) —— 伟大的启动器，wow 的许多设计灵感来源于它们。
+- [HMCL](https://hmcl.huangyuhui.net/) —— 同上
+- [Modrinth](https://modrinth.com/) —— 全球最大的模组与整合包分发平台。
+- [CurseForge](https://www.curseforge.com/) —— 同上
 
 ---
 
