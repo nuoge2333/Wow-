@@ -12,18 +12,64 @@
 # ====================
 # 打包排除（git archive / GitHub 源码 zip / Gitee 源码 zip 均生效）
 # ====================
-# 测试套件只服务于开发期回归，用户装完不需要它，也不应占发行包体积。
-# 仓库内保留、npm test 照常可用，只是不进入发行包。
-core/test export-ignore
+# 目标：面向用户的正式发行包（Release zip）解压后只含——
+#   core/（纯净源码，无 node_modules）、wow.bat/sh、update.bat/sh、
+#   README.MD、用户级 docs/、themes/default/、LICENSE。
+# 仓库内这些文件照常保留，只是不进入发行包。
+#
+# git archive 天然不含 .git/ 本身；且只打包被 git 跟踪的文件，
+# 所以 .gitignore 里的运行时垃圾（node_modules/、core/temp/、logs/、
+# scheme/、core/wow.yaml、backup/ 等）本来就进不来。下面对它们再显式
+# 加一道 export-ignore 作为双保险：万一将来某条规则被误删，也不会漏进包。
 
+# ---- 版本控制 / CI 痕迹：用户包里不该有任何 .git 相关痕迹 ----
+.gitattributes export-ignore
+.gitignore export-ignore
+.github export-ignore
+
+# ---- 开发测试相关 ----
+# 测试套件只服务于开发期回归，用户装完不需要它，也不应占发行包体积。
+core/test export-ignore
 # 部署件与发版工具不进发行包（仓库内保留，维护者照常使用）：
-# cfproxy-worker 是给自建代理的人单独部署的 Cloudflare Workers 脚本，
-# scripts 是发版打包脚本——两者对装好 wow 的用户都没有用处。
+# cfproxy-worker 给自建代理的人单独部署，scripts 是发版打包脚本。
 deploy/cfproxy-worker export-ignore
 scripts export-ignore
+# wow.bat/sh 走用户本地 npm install（非 npm ci），锁文件对用户无益，排除。
+core/package-lock.json export-ignore
 
-# 维护者内部文档不进发行包（仓库内保留，维护者照常使用）：
-# 发版规则只描述发布节奏与动作边界，对装好 wow 的用户没有用处。
-# TUI.md 的独立副本放在 .docs-legacy/（已 gitignore），同样不进归档。
+# ---- 运行时垃圾（双保险，已被 .gitignore 忽略）----
+node_modules export-ignore
+logs export-ignore
+scheme export-ignore
+server export-ignore
+backup export-ignore
+wow-plugins export-ignore
+core/temp export-ignore
+core/pool export-ignore
+core/cache export-ignore
+core/jre export-ignore
+core/node export-ignore
+core/lan export-ignore
+core/tunnel export-ignore
+core/down export-ignore
+core/wow.yaml export-ignore
+core/.deps-hash export-ignore
+core/.web.pid export-ignore
+core/.web.port export-ignore
+core/.plugins.trust.json export-ignore
+core/plugin-config export-ignore
+SHA256SUMS export-ignore
+wow-*.zip export-ignore
+
+# ---- web/ 是 themes/default 的运行时副本：Web 面板启动时若 web/ 不存在，
+#      会自动从主题目录复制过去（见 web_service.js startWeb）。发行包只带
+#      themes/default 权威源，故排除 web/，避免包内出现两份相同页面。 ----
+web export-ignore
+
+# ---- 维护者内部文档不进发行包（仓库内保留，维护者照常使用）----
+# 帮助抽屉白名单里的 18 篇用户文档 + CHANGELOG + LICENSE 保留。
 docs/RELEASE_POLICY.md export-ignore
+docs/other/CF_PROXY.md export-ignore
+docs/other/LAN_TERRACOTTA-TEST-REPORT.md export-ignore
+docs/other/MOD_SCHEMAS.md export-ignore
 .docs-legacy export-ignore

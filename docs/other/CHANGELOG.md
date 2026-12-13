@@ -127,6 +127,30 @@
 
 ---
 
+## [未发版修复] — 2026-12-13：发行包纯净版（Release zip 强制排除开发/运行时文件）
+
+> 按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行并入正式版本号。
+> 本次只改打包规则 + 提交双端推送，不升版本号、不打 tag、不发 Release。
+
+- **目标**：面向用户的正式发行包（`git archive` 生成的 Release zip）解压后只含
+  `core/`（纯净源码，无 node_modules）、`wow.bat/sh`、`update.bat/sh`、`README.MD`、
+  用户级 `docs/`、`themes/default/`、`LICENSE`，且无任何 `.git` 相关痕迹。
+- **`.gitattributes` 补齐 export-ignore**（仓库内文件照常保留，只是不进包）：
+  - 版本控制/CI 痕迹：`.gitattributes`、`.gitignore`、`.github/`；
+  - 开发测试：`core/test`、`scripts`、`deploy/cfproxy-worker`、`core/package-lock.json`
+    （wow.bat/sh 走用户本地 `npm install`，非 `npm ci`，锁文件对用户无益）；
+  - 运行时垃圾双保险：`node_modules`、`logs`、`scheme`、`server`、`backup`、`wow-plugins`、
+    `core/{temp,pool,cache,jre,node,lan,tunnel,down,wow.yaml}` 等；
+  - `web/`（是 `themes/default` 的运行时副本，Web 面板启动时若缺失会自动复制，故排除避免双份页面）；
+  - 内部文档：`RELEASE_POLICY.md`、`CF_PROXY.md`、`LAN_TERRACOTTA-TEST-REPORT.md`、
+    `MOD_SCHEMAS.md`、`.docs-legacy`。
+- **保留**：帮助抽屉白名单 18 篇用户文档 + `CHANGELOG.md` + `LICENSE`。
+- **验证**：新增 `release_package_purity` 测试 16 项（规则覆盖 / check-attr 生效 /
+  必需项未误排除 / 排除项仍在仓库），全量 `npm test` 通过；提交后从 HEAD 实打
+  `git archive` 逐项核对包内容。
+
+---
+
 ## [未发版修复] — 2026-12-13：混合服（Mohist/CatServer）兼容识别修复
 
 > 按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行并入正式版本号。
