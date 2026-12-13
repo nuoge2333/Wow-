@@ -175,6 +175,9 @@ function runTask(opts = {}) {
 
     child.on('error', (err) => {
         children.delete(task.id);
+        // 已取消的任务不再改写为失败（取消时 kill 可能触发 error/close）
+        const cur = Queue.get(task.id);
+        if (!cur || cur.status === '已取消') return;
         const failed = Queue.update(task.id, {
             status: '失败',
             progress: 100,
@@ -186,6 +189,9 @@ function runTask(opts = {}) {
 
     child.on('close', (code) => {
         children.delete(task.id);
+        // 主动取消：close 回调不得覆盖「已取消」终态，也不再吞入尾部输出
+        const cur = Queue.get(task.id);
+        if (!cur || cur.status === '已取消') return;
         if (buf.trim()) handleLine(buf);
         const ok = code === 0;
         const done = Queue.update(task.id, ok
@@ -202,6 +208,28 @@ function runTask(opts = {}) {
     return { ok: true, task };
 }
 
+/**
+ * 取消一个正在运行的异步任务：先标记队列为「已取消」，再 kill 子进程。
+ * - 顺序很关键：先标记，close/error 回调检查到「已取消」就不会覆盖状态。
+ * - 进程内任务（archive）没有 child，由 archive_task 自行处理取消标志。
+ * @param {string} id 任务 id
+ * @returns {{ok:true, task:object} | {ok:false, reason:string}}
+ */
+function cancelTask(id) {
+    const task = Queue.get(id);
+    if (!task) return { ok: false, reason: '任务不存在' };
+    if (!Queue.isActive(task)) {
+        return { ok: false, reason: `任务状态「${task.status}」不可取消` };
+    }
+    const canceled = Queue.cancel(id);
+    const child = children.get(id);
+    if (child && !child.killed) {
+        try { child.kill(); } catch (e) { /* 已退出则忽略 */ }
+    }
+    if (canceled) bus.emit('update', canceled);
+    return { ok: true, task: canceled };
+}
+
 /** 当前正在跑的任务数（用于状态展示 / 测试） */
 function runningCount() {
     return children.size;
@@ -210,6 +238,7 @@ function runningCount() {
 module.exports = {
     bus,
     runTask,
+    cancelTask,
     isAllowed,
     buildArgv,
     runningCount,

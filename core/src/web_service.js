@@ -1912,6 +1912,72 @@ function startWeb(options = {}) {
     });
 
     /**
+     * 异步任务：取消（V3.9.1+）
+     * POST /api/tasks/cancel  { id }
+     * 仅「运行中 / 等待中」可取消：标记队列为「已取消」并 kill 子进程（若有）。
+     */
+    app.post('/api/tasks/cancel', (req, res) => {
+        try {
+            const id = sanitizeCommandText((req.body || {}).id);
+            if (!id) return res.status(400).json({ success: false, error: '缺少任务 id' });
+            const WebTask = require('./web_task');
+            const r = WebTask.cancelTask(id);
+            if (!r.ok) return res.status(409).json({ success: false, error: r.reason });
+            webCliEcho(`取消任务 ${id}`);
+            res.json({ success: true, task: r.task });
+        } catch (e) {
+            res.status(500).json({ success: false, error: e.message });
+        }
+    });
+
+    /**
+     * 异步任务：重试（V3.9.1+）
+     * POST /api/tasks/retry  { id }
+     * 取原任务 command（形如 "wow scheme create foo"）拆成 command+args 重新提交。
+     * 仅「失败 / 已取消」的任务可重试；白名单由 runTask 内部二次校验。
+     */
+    app.post('/api/tasks/retry', (req, res) => {
+        try {
+            const id = sanitizeCommandText((req.body || {}).id);
+            if (!id) return res.status(400).json({ success: false, error: '缺少任务 id' });
+            const Queue = require('./download_queue');
+            const old = Queue.get(id);
+            if (!old) return res.status(404).json({ success: false, error: '任务不存在' });
+            if (!Queue.isRetryable(old)) {
+                return res.status(409).json({ success: false, error: `任务状态「${old.status}」不可重试` });
+            }
+            // 从 "wow <command> <args...>" 还原 argv（去掉开头的 wow）
+            const argv = String(old.command || '').trim().split(/\s+/).filter(Boolean);
+            if (argv[0] === 'wow') argv.shift();
+            if (!argv.length) return res.status(400).json({ success: false, error: '原任务缺少可执行指令' });
+            const command = `${argv[0]} ${argv[1] || ''}`.trim();
+            const rest = argv.slice(2);
+            const policy = isWebCommandAllowed([command, ...rest].join(' '));
+            if (!policy.allowed) {
+                return res.status(403).json({ success: false, error: policy.reason, code: 'POLICY_DENIED' });
+            }
+            const WebTask = require('./web_task');
+            const ArchiveTask = require('./archive_task');
+            let r;
+            if (command === 'archive pack' || command === 'archive extract') {
+                r = ArchiveTask.runArchiveTask({
+                    op: command === 'archive pack' ? 'pack' : 'extract',
+                    name: rest[0] || '',
+                    label: old.name,
+                    type: old.type
+                });
+            } else {
+                r = WebTask.runTask({ command, args: rest, name: old.name, type: old.type });
+            }
+            if (!r.ok) return res.status(400).json({ success: false, error: r.reason });
+            webCliEcho(`重试任务 ${id} → ${[command, ...rest].join(' ')}`);
+            res.json({ success: true, task_id: r.task.id, task: r.task, reused: !!r.reused });
+        } catch (e) {
+            res.status(500).json({ success: false, error: e.message });
+        }
+    });
+
+    /**
      * 异步任务：列表（V3.5.19）
      * GET /api/tasks  → { tasks, stats }
      */

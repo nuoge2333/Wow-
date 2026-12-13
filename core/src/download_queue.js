@@ -73,18 +73,48 @@ function clearFinished() {
     return before - items.length;
 }
 
+/** 任务是否处于「进行中」（可推进度 / 可取消） */
+function isActive(item) {
+    if (!item) return false;
+    return item.status === '下载中' || item.status === '等待中' || item.status === '运行中';
+}
+
+/** 任务是否处于「可重试」终态（失败或已取消） */
+function isRetryable(item) {
+    if (!item) return false;
+    return item.status === '失败' || item.status === '已取消';
+}
+
+/**
+ * 把一条任务标记为「已取消」。
+ * 仅进行中的任务可取消；终态任务返回 null（不做任何改动）。
+ * @param {string} id
+ * @returns {object|null} 更新后的任务
+ */
+function cancel(id) {
+    const item = items.find(i => i.id === id);
+    if (!item || !isActive(item)) return null;
+    item.status = '已取消';
+    item.stage = '已取消';
+    item.canceled_at = new Date().toISOString();
+    item.updated_at = item.canceled_at;
+    return item;
+}
+
 /** 统计信息 */
 function stats() {
     // V3.5.19：异步任务用「运行中」，与旧的「下载中 / 等待中」一并计为进行中
-    const running = items.filter(i =>
-        i.status === '下载中' || i.status === '等待中' || i.status === '运行中'
-    ).length;
+    const running = items.filter(isActive).length;
     return {
         total: items.length,
         running,
         finished: items.filter(i => i.status === '完成').length,
-        failed: items.filter(i => i.status === '失败').length
+        failed: items.filter(i => i.status === '失败').length,
+        canceled: items.filter(i => i.status === '已取消').length
     };
 }
 
-module.exports = { add, update, get, list, clearFinished, stats };
+module.exports = {
+    add, update, get, list, clearFinished, stats,
+    isActive, isRetryable, cancel
+};

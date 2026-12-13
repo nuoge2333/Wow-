@@ -403,6 +403,30 @@
         }
         .queue-item .stage-detail::-webkit-scrollbar { width: 5px; }
         .queue-item .stage-detail::-webkit-scrollbar-thumb { background: #24395a; border-radius: 3px; }
+        /* 任务项操作按钮（取消 / 重试） */
+        .queue-actions {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            justify-content: center;
+            padding-left: 10px;
+            flex: 0 0 auto;
+        }
+        .qbtn {
+            border: 1px solid #3a4a63;
+            background: #1b2b44;
+            color: #b9c9dd;
+            border-radius: 5px;
+            padding: 5px 11px;
+            font-size: 12px;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: background .15s, border-color .15s;
+        }
+        .qbtn:hover:not(:disabled) { background: #27405f; border-color: #4d6a90; }
+        .qbtn:disabled { opacity: .5; cursor: not-allowed; }
+        .qbtn.cancel-btn:hover:not(:disabled) { border-color: #b9564b; color: #ff9b90; }
+        .qbtn.retry-btn:hover:not(:disabled) { border-color: #3d9b63; color: #8fe3ad; }
         .badge {
             display: inline-block;
             padding: 1px 7px;
@@ -867,8 +891,29 @@
                 const resp = await fetch(path, {
                     headers: { 'Authorization': 'Bearer ' + token }
                 });
-                if (!resp.ok) throw new Error('请求失败');
+                if (!resp.ok) {
+                    let msg = '请求失败';
+                    try { const j = await resp.json(); msg = j.error || msg; } catch (e) {}
+                    throw new Error(msg);
+                }
                 return await resp.json();
+            }
+
+            async function apiPost(path, body) {
+                const resp = await fetch(path, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': 'Bearer ' + token
+                    },
+                    body: JSON.stringify(body || {})
+                });
+                let data = {};
+                try { data = await resp.json(); } catch (e) {}
+                if (!resp.ok || data.success === false) {
+                    throw new Error(data.error || '请求失败');
+                }
+                return data;
             }
 
             // ==================== 任务队列（后端 /api/tasks 驱动） ====================
@@ -890,9 +935,16 @@
 
             function normStatus(s) {
                 const k = String(s || '').toLowerCase();
-                if (k === 'success') return 'done';
-                if (k === 'error') return 'failed';
-                if (k === 'pending') return 'waiting';
+                // 后端 download_queue 用中文状态；同时兼容英文（WebSocket 推送/历史数据）
+                const MAP = {
+                    '运行中': 'running', '下载中': 'running',
+                    '等待中': 'waiting', '排队中': 'waiting',
+                    '完成': 'done', '已完成': 'done',
+                    '失败': 'failed',
+                    '已取消': 'canceled',
+                    'success': 'done', 'error': 'failed', 'pending': 'waiting'
+                };
+                if (MAP[k]) return MAP[k];
                 return STATUS_TEXT[k] ? k : 'waiting';
             }
 
@@ -909,6 +961,17 @@
                 if (s.includes('核心')) return '⚙️';
                 if (s.includes('模组')) return '🧩';
                 return '📦';
+            }
+
+            // 可重试的指令：与后端 WebTask 白名单一致的前缀；archive 亦可重试（用当前激活方案）
+            const RETRY_PREFIXES = [
+                'scheme create', 'scheme pull', 'scheme prune',
+                'install ', 'down', 'mod download', 'mod sync', 'archive pack', 'archive extract'
+            ];
+            function retryableCommand(command) {
+                const c = String(command || '').replace(/^wow\s+/, '').trim().toLowerCase();
+                if (!c) return false;
+                return RETRY_PREFIXES.some(p => p.endsWith(' ') ? c.startsWith(p) : c === p || c.startsWith(p + ' '));
             }
 
             function progressBar(item) {
@@ -942,10 +1005,19 @@
                     const pct = st === 'done' ? 100 : Math.max(0, Math.min(100, Number(item.progress) || 0));
                     const stage = item.stage || (st === 'done' ? '已完成' : st === 'failed' ? '执行失败' : '等待中');
                     const logs = Array.isArray(item.logs) ? item.logs.slice(-6).join('\n') : '';
-                    const time = item.time || item.createdAt || '';
+                    const time = item.time || item.createdAt || item.created_at || '';
                     const type = item.type || '任务';
+                    const tid = escapeHtml(item.id || '');
 
-                    html += `<div class="result-item queue-item" data-id="${escapeHtml(item.id || '')}" style="border-left-color:${color};align-items:stretch;">
+                    // 操作按钮：进行中→取消；失败/已取消→重试（仅白名单内的可重试指令才显示重试）
+                    let actions = '';
+                    if (st === 'running' || st === 'waiting') {
+                        actions = `<button class="qbtn cancel-btn" data-act="cancel" data-id="${tid}" title="取消任务">⏹ 取消</button>`;
+                    } else if ((st === 'failed' || st === 'canceled') && retryableCommand(item.command)) {
+                        actions = `<button class="qbtn retry-btn" data-act="retry" data-id="${tid}" title="重试任务">🔄 重试</button>`;
+                    }
+
+                    html += `<div class="result-item queue-item" data-id="${tid}" style="border-left-color:${color};align-items:stretch;">
                         <div class="info" style="flex:1;min-width:0;">
                             <div class="name">${iconOf(type)} ${escapeHtml(item.name || item.command || '未命名任务')}
                                 <span class="badge ${st}">${STATUS_TEXT[st] || st}</span>
@@ -956,6 +1028,7 @@
                             <div class="stage">${escapeHtml(stage)} · ${pct}%</div>
                             ${logs ? `<div class="stage-detail">${escapeHtml(logs)}</div>` : ''}
                         </div>
+                        ${actions ? `<div class="queue-actions">${actions}</div>` : ''}
                     </div>`;
                 }
                 queueList.innerHTML = html;
@@ -1012,6 +1085,34 @@
                 });
                 taskSocket.on('task', (task) => { upsertTask(task); });
             }
+
+            // ---- 任务项操作：取消 / 重试（事件委托）----
+            queueList.addEventListener('click', async (e) => {
+                const btn = e.target.closest('.qbtn');
+                if (!btn) return;
+                const act = btn.getAttribute('data-act');
+                const id = btn.getAttribute('data-id');
+                if (!act || !id) return;
+                if (btn.disabled) return;
+                btn.disabled = true;
+                try {
+                    if (act === 'cancel') {
+                        const r = await apiPost('/api/tasks/cancel', { id });
+                        if (r.task) upsertTask(r.task);
+                        showToast('已取消任务', 'success');
+                    } else if (act === 'retry') {
+                        const r = await apiPost('/api/tasks/retry', { id });
+                        if (r.task) upsertTask(r.task);
+                        showToast('🔄 已重新提交任务，进度见本页', 'success');
+                        activateTab('queue');
+                    }
+                    // 以服务端返回为准刷新，避免本地状态与后端漂移
+                    await loadTasks();
+                } catch (err) {
+                    showToast(err.message || '操作失败', 'error');
+                    btn.disabled = false;
+                }
+            });
 
             // ==================== Tab 切换 ====================
             function activateTab(name) {

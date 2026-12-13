@@ -99,13 +99,29 @@ function runArchiveTask(opts = {}) {
     setImmediate(async () => {
         let maxProgress = 2;
         const step = (pct, stage, extra) => {
+            // 取消闸门：一旦任务被标记「已取消」，立即停止推进度/写状态，
+            // 避免取消后又被后续阶段覆盖回「完成」。
+            const cur = Queue.get(task.id);
+            if (!cur || cur.status === '已取消') return false;
             maxProgress = Math.max(maxProgress, pct);
             const patch = Object.assign({ progress: maxProgress, stage }, extra || {});
+            emit(Queue.update(task.id, patch));
+            return true;
+        };
+        // 实际压缩/解压前的最后一道闸门
+        const stillActive = () => {
+            const cur = Queue.get(task.id);
+            return !!cur && cur.status !== '已取消';
+        };
+
+        // 终态写入也走闸门：取消后不再覆盖为完成/失败
+        const finish = (patch) => {
+            if (!stillActive()) return;
             emit(Queue.update(task.id, patch));
         };
 
         try {
-            step(15, op === 'pack' ? '扫描方案文件' : '校验压缩包');
+            if (!step(15, op === 'pack' ? '扫描方案文件' : '校验压缩包')) return;
 
             if (op === 'extract') {
                 if (!/\.zip$/i.test(name)) {
@@ -115,36 +131,38 @@ function runArchiveTask(opts = {}) {
                 if (!fs.existsSync(zipAbs)) throw new Error(`压缩包不存在: ${name}`);
                 step(40, '读取压缩包');
                 const r = await FM.extract(name, '', rootAbs);
+                if (!stillActive()) return;  // 解压期间被取消：不写终态
                 step(85, '写入文件');
                 const skipped = r.skipped && r.skipped.length
                     ? `（跳过 ${r.skipped.length} 个不安全条目）` : '';
-                emit(Queue.update(task.id, {
+                finish({
                     status: '完成',
                     progress: 100,
                     stage: '完成',
                     message: `已解压 ${r.extracted} 个文件${skipped}`
-                }));
+                });
             } else {
                 const zipName = name.endsWith('.zip') ? name : `${name}.zip`;
                 const entries = fs.readdirSync(rootAbs).filter(n => n !== zipName);
                 if (!entries.length) throw new Error('方案目录为空，没有可压缩的内容');
                 step(40, `扫描到 ${entries.length} 个条目`);
                 const r = await FM.compress(entries, zipName, rootAbs);
+                if (!stillActive()) return;  // 压缩期间被取消：不写终态
                 const sizeMB = (r.size / 1024 / 1024).toFixed(2);
-                emit(Queue.update(task.id, {
+                finish({
                     status: '完成',
                     progress: 100,
                     stage: '完成',
                     message: `已打包 ${r.entries} 个条目 → ${r.path}（${sizeMB} MB）`
-                }));
+                });
             }
         } catch (e) {
-            emit(Queue.update(task.id, {
+            finish({
                 status: '失败',
                 progress: 100,
                 stage: '失败',
                 message: e.message
-            }));
+            });
         }
     });
 
