@@ -127,6 +127,27 @@
 
 ---
 
+## [未发版修复] — 2026-12-13：混合服（Mohist/CatServer）兼容识别修复
+
+> 按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行并入正式版本号。
+> 本次只提交 + 双端推送，不升版本号、不打 tag、不发 Release。
+
+- **现象**：模组下载页与插件下载页在「自动选择合适实例安装」时无法识别混合服——
+  Mohist/CatServer 本应同时跑 Forge 模组与 Bukkit 插件，但旧逻辑把模组白名单
+  限定为 forge/neoforge/fabric/quilt，导致混合服在模组页判为不兼容，无法直装模组。
+- **修复一：后端双端兼容**（`pool_installer.js`）
+  - 新增 `HYBRID_TYPES = {mohist, catserver}`，`isSchemeCompatible()` 对混合端在
+    mods 与 plugins 两类资源一律返回 true（大小写不敏感，loader/type 任一命中即可）。
+  - 纯模组端仍只兼容 mods、纯插件端只兼容 plugins、vanilla 仍两端都不兼容。
+- **修复二：前端目录提示**（`down.html`）
+  - 兼容方案目录提示由「按方案 type 匹配 plugins 正则」改为「按当前资源类别
+    `pendingInstall.kind` 判断」：模组页→mods/，插件页→plugins/，混合服不再误提示。
+  - 双副本（`web` / `themes/default`）逐字节同步。
+- **验证**：新增 `hybrid_compatibility` 测试 11 项 + 扩展 `install_to_schemes` 兼容断言；
+  全量 `npm test` 通过。
+
+---
+
 ## [未发版修复] — 2026-12-12：陶瓦联机页显示已加入玩家 + server stop 优雅关闭
 
 > 按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行并入正式版本号。

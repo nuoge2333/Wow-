@@ -2,8 +2,8 @@
  * 下载到方案（Web「自动选择版本并拉取依赖」勾选后的直装）测试
  * ---------------------------------------------------------------
  * 钉死：
- *   1. isSchemeCompatible：模组端只认 forge/neoforge/fabric/quilt，插件端只认 paper/purpur/
- *      spigot/bukkit/catserver/mohist/leaves；vanilla 两者都不兼容；
+ *   1. isSchemeCompatible：模组端认 forge/neoforge/fabric/quilt，插件端认 paper/purpur/
+ *      spigot/bukkit/catserver/leaves；混合端(mohist/catserver)两端通吃；vanilla 两者都不兼容；
  *   2. installToSchemes：把已入池的本体安装到兼容方案目录，跳过不兼容/不存在的方案；
  *   3. 幂等：目标已存在同名文件视为 already，不覆盖；
  *   4. CLI install mod/plugin 暴露 --schemes 参数。
@@ -57,6 +57,15 @@ function makeScheme(name, loader, type) {
     await check('插件端 paper/purpur/mohist/catserver 兼容 plugins', () => {
         for (const t of ['paper', 'purpur', 'spigot', 'bukkit', 'mohist', 'catserver', 'leaves']) {
             assert.strictEqual(PI.isSchemeCompatible({ loader: t, type: t }, 'plugins'), true, t);
+        }
+    });
+    await check('混合端 mohist/catserver 同时兼容 mods 与 plugins', () => {
+        for (const t of ['mohist', 'catserver']) {
+            assert.strictEqual(PI.isSchemeCompatible({ loader: t, type: t }, 'mods'), true, t + '/mods');
+            assert.strictEqual(PI.isSchemeCompatible({ loader: t, type: t }, 'plugins'), true, t + '/plugins');
+            // loader 与 type 任一命中混合端即可（兼容历史方案字段不对称的情况）
+            assert.strictEqual(PI.isSchemeCompatible({ loader: 'forge', type: t }, 'mods'), true, t + '-type');
+            assert.strictEqual(PI.isSchemeCompatible({ loader: t, type: 'vanilla' }, 'mods'), true, t + '-loader');
         }
     });
     await check('vanilla 两类都不兼容', () => {

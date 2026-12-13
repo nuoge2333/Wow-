@@ -279,11 +279,17 @@ function nextStepHint(kind, info = {}) {
  */
 const MOD_LOADERS = new Set(['forge', 'neoforge', 'fabric', 'quilt']);
 const PLUGIN_TYPES = new Set(['paper', 'purpur', 'spigot', 'bukkit', 'catserver', 'mohist', 'leaves']);
+// 混合端（Mohist / CatServer）同时跑 Forge 模组与 Bukkit 插件，
+// mods/ 与 plugins/ 两个目录都有效——对两类资源都应判为兼容。
+const HYBRID_TYPES = new Set(['mohist', 'catserver']);
 function isSchemeCompatible(meta, category) {
     if (!meta) return false;
     const cat = category === 'plugins' ? 'plugins' : 'mods';
     const loader = String(meta.loader || '').toLowerCase();
     const type = String(meta.type || '').toLowerCase();
+    const isHybrid = HYBRID_TYPES.has(type) || HYBRID_TYPES.has(loader);
+    // 混合端两端通吃：模组页与插件页都应列出，自动直装分别落到 mods/ 与 plugins/
+    if (isHybrid) return true;
     if (cat === 'plugins') {
         return PLUGIN_TYPES.has(type) || PLUGIN_TYPES.has(loader);
     }

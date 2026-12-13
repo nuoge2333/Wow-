@@ -1291,7 +1291,10 @@
                         <span>${label}</span>
                     </label>`;
                 }).join('');
-                installSchemesHint.textContent = `共 ${sorted.length} 个兼容方案，已全选；可取消勾选不需要的方案。本体将直接装进所选方案的 ${sorted[0] && sorted[0].type && /paper|purpur|spigot|bukkit|mohist|catserver|leaves/i.test(sorted[0].type) ? 'plugins' : 'mods'} 目录。`;
+                // 目标目录由当前资源类别决定（mods 页→mods/，插件页→plugins/），
+                // 而非方案 type——混合服（Mohist/CatServer）两端通吃，用 type 判断会误提示装进 plugins/
+                const targetDir = (pendingInstall && pendingInstall.kind === 'plugins') ? 'plugins' : 'mods';
+                installSchemesHint.textContent = `共 ${sorted.length} 个兼容方案，已全选；可取消勾选不需要的方案。本体将直接装进所选方案的 ${targetDir} 目录。`;
             }
 
             /** 读取当前勾选的目标方案名 */
