@@ -1210,7 +1210,8 @@ async function schemeCreate(env) {
     // 2) 核心类型（清单以 installer.js SERVER_SOURCES 中「可安装」类型为权威）：
     //    移除 spigot / bukkit——官方不提供预编译 jar，只能 BuildTools 现场构建，创建后必装不上；
     //    补齐 quilt / catserver——安装器层早已支持，此前创建入口遗漏。
-    const sTypes = ['vanilla', 'forge', 'fabric', 'neoforge', 'quilt', 'paper', 'purpur', 'mohist', 'catserver', 'leaves'];
+    //    arclight 按用户要求保留（注：installer 暂无其安装源，选中后需自备核心）。
+    const sTypes = ['vanilla', 'forge', 'fabric', 'neoforge', 'quilt', 'paper', 'purpur', 'mohist', 'catserver', 'arclight', 'leaves'];
     console.log('\n支持的服务器类型:');
     sTypes.forEach((t, i) => console.log(`  ${i + 1}. ${t}`));
     const stChoice = (await ioAsk(env.io, env.rl, '\n选择类型 (默认 1 vanilla): ')).trim();

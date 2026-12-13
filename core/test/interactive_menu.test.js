@@ -401,7 +401,7 @@ console.log('\n— V3.5.11 scheme create 帮助文案（cli.js）—');
         assert.ok(!/核心类型\/加载器/.test(cli), '仍存在「核心类型/加载器」表述');
     });
     check('-t 帮助说明加载器随类型自动确定', () => {
-        assert.ok(/核心类型 \(vanilla\/forge\/fabric\/neoforge\/quilt\/paper\/purpur\/mohist\/catserver\/leaves\)/.test(cli),
+        assert.ok(/核心类型 \(vanilla\/forge\/fabric\/neoforge\/quilt\/paper\/purpur\/mohist\/catserver\/arclight\/leaves\)/.test(cli),
             '-t 帮助缺少核心类型枚举');
         assert.ok(/模组加载器随类型自动确定/.test(cli), '-t 帮助未说明自动确定');
     });

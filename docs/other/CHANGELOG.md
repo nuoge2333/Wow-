@@ -135,20 +135,23 @@
 - **问题**：三处「创建方案」入口的类型清单各自为政，且含 `installer.js` 中
   `kind: 'unsupported'` 的类型——用户选了能创建方案，但装核心时必然失败：
   - `spigot` / `bukkit`：官方不提供预编译 jar，需 BuildTools 现场构建（装不上）；
-  - `arclight`：根本不在 `SERVER_SOURCES`，`install()` 直接抛「不支持的服务端类型」。
   - 同时遗漏了 installer 早已支持的类型（`quilt` / `catserver` / `purpur` / `leaves`）。
+  - （`arclight` 无安装源，但按用户要求保留在创建入口，见下方回退说明。）
 - **权威清单**：以 `installer.js SERVER_SOURCES` 的 10 种「可安装」类型为唯一标准：
   `vanilla / forge / fabric / neoforge / quilt / paper / purpur / mohist / catserver / leaves`。
 - **三处入口对齐**：
   - TUI 菜单 `interactive.js` 的 `sTypes`：移除 spigot/bukkit，补 quilt/catserver；
   - CLI `scheme create -t` 帮助枚举：补 purpur/leaves；
-  - Web `scheme.html` 的 `new-type` 下拉：移除 spigot/arclight，补 quilt（`other` 自定义逃生舱保留）；
+  - Web `scheme.html` 的 `new-type` 下拉：移除 spigot，补 quilt（`other` 自定义逃生舱保留）；
   - Web 双副本 `web/` 与 `themes/default/` 逐字节同步。
-- **不动**：`wow clone` 的 `CLONE_TYPES`（客户端克隆，独立入口，本就不含被移除类型）；
+- **arclight 回退（同日）**：上一版曾把 arclight 一并从创建入口移除，按用户要求补回三处
+  （TUI / CLI / Web）。它仍不在 `SERVER_SOURCES`，选中后创建方案会成功但装核心需自备 jar；
+  创建清单因此为「10 种可安装 + arclight = 11 种」。
+- **不动**：`wow clone` 的 `CLONE_TYPES`（客户端克隆，独立入口）；
   `down.html` 的 spigot/bukkit/arclight 是模组/插件**下载筛选器**（平台映射），非创建方案。
-- **验证**：新增 `create_scheme_types` 测试 12 项（从 installer 源码解析权威清单，
-  断言三处入口完全一致、unsupported 类型零出现、双副本一致），同步更新 `interactive_menu`
-  的 `-t` 帮助断言；全量 `npm test` 通过。
+- **验证**：新增 `create_scheme_types` 测试 13 项（从 installer 源码解析权威清单，
+  断言三处入口与「可安装+arclight」清单一致、spigot/bukkit 零出现、arclight 三处均保留、
+  双副本一致），同步更新 `interactive_menu` 的 `-t` 帮助断言；全量 `npm test` 通过。
 
 ---
 
