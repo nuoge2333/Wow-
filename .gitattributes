@@ -34,8 +34,9 @@ core/test export-ignore
 # cfproxy-worker 给自建代理的人单独部署，scripts 是发版打包脚本。
 deploy/cfproxy-worker export-ignore
 scripts export-ignore
-# wow.bat/sh 走用户本地 npm install（非 npm ci），锁文件对用户无益，排除。
-core/package-lock.json export-ignore
+# core/package-lock.json 保留进包（不设 export-ignore）：
+# 遵循 V3.8.5 决策——锁文件纳入发行包，保证用户 npm install 的依赖版本可复现。
+# 恢复保留（2026-12-13 回退）：此前一度按"本地 npm install 则排除"误删，现撤销。
 
 # ---- 运行时垃圾（双保险，已被 .gitignore 忽略）----
 node_modules export-ignore

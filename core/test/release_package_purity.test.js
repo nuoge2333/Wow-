@@ -6,7 +6,7 @@
  * 里的 export-ignore 属性。本测试钉死：
  *   1. .gitattributes 覆盖所有必须排除的项：
  *      - 版本控制痕迹：.gitattributes / .gitignore / .github
- *      - 开发测试：core/test、scripts、deploy/cfproxy-worker、core/package-lock.json
+ *      - 开发测试：core/test、scripts、deploy/cfproxy-worker
  *      - 运行时垃圾（双保险）：node_modules / logs / scheme / core/temp / core/wow.yaml / backup 等
  *      - web/（themes/default 的运行时副本，启动时自动复制）
  *      - 内部文档：RELEASE_POLICY / CF_PROXY / LAN_TERRACOTTA-TEST-REPORT / MOD_SCHEMAS / .docs-legacy
@@ -49,7 +49,7 @@ console.log('\n=== 一、.gitattributes 规则文本覆盖 ===\n');
 
 const EXCLUDE_RULES = [
     '.gitattributes', '.gitignore', '.github',
-    'core/test', 'scripts', 'deploy/cfproxy-worker', 'core/package-lock.json',
+    'core/test', 'scripts', 'deploy/cfproxy-worker',
     'node_modules', 'logs', 'scheme', 'server', 'backup', 'wow-plugins',
     'core/temp', 'core/pool', 'core/cache', 'core/jre', 'core/node',
     'core/lan', 'core/tunnel', 'core/down', 'core/wow.yaml',
@@ -74,7 +74,6 @@ for (const d of EXCLUDE_DIRS) {
 
 const EXCLUDE_FILES = [
     '.gitattributes', '.gitignore',
-    'core/package-lock.json',
     'docs/RELEASE_POLICY.md', 'docs/other/CF_PROXY.md',
     'docs/other/LAN_TERRACOTTA-TEST-REPORT.md', 'docs/other/MOD_SCHEMAS.md',
     'core/wow.yaml', 'core/.deps-hash', 'SHA256SUMS'
@@ -89,6 +88,7 @@ console.log('\n=== 三、用户需要的项未被误排除 ===\n');
 
 const KEEP_PATHS = [
     'core/src/cli.js', 'core/src/web_service.js', 'core/package.json',
+    'core/package-lock.json',  // V3.8.5 决策：锁文件进包，保证依赖可复现（2026-12-13 回退恢复）
     'core/data/mod_schemas/alexsmobs.json',
     'wow.bat', 'wow.sh', 'update.bat', 'update.sh',
     'README.MD', 'LICENSE',
@@ -106,7 +106,7 @@ check(`${KEEP_PATHS.length} 个用户必需项均未被 export-ignore`, () => {
 
 console.log('\n=== 四、排除项在仓库内仍存在（只是不进包）===\n');
 
-const STILL_EXIST = ['.gitattributes', '.gitignore', 'core/package-lock.json', 'web/index.html', 'core/test/run.js', 'scripts/ci.sh', 'docs/RELEASE_POLICY.md', 'docs/other/CF_PROXY.md'];
+const STILL_EXIST = ['.gitattributes', '.gitignore', 'web/index.html', 'core/test/run.js', 'scripts/ci.sh', 'docs/RELEASE_POLICY.md', 'docs/other/CF_PROXY.md'];
 check('被排除的开发文件仍保留在仓库中', () => {
     const gone = STILL_EXIST.filter(p => !fs.existsSync(path.join(ROOT, p)));
     assert.deepStrictEqual(gone, [], '仓库内缺失: ' + gone.join(', '));

@@ -137,15 +137,19 @@
   用户级 `docs/`、`themes/default/`、`LICENSE`，且无任何 `.git` 相关痕迹。
 - **`.gitattributes` 补齐 export-ignore**（仓库内文件照常保留，只是不进包）：
   - 版本控制/CI 痕迹：`.gitattributes`、`.gitignore`、`.github/`；
-  - 开发测试：`core/test`、`scripts`、`deploy/cfproxy-worker`、`core/package-lock.json`
-    （wow.bat/sh 走用户本地 `npm install`，非 `npm ci`，锁文件对用户无益）；
+  - 开发测试：`core/test`、`scripts`、`deploy/cfproxy-worker`；
   - 运行时垃圾双保险：`node_modules`、`logs`、`scheme`、`server`、`backup`、`wow-plugins`、
     `core/{temp,pool,cache,jre,node,lan,tunnel,down,wow.yaml}` 等；
   - `web/`（是 `themes/default` 的运行时副本，Web 面板启动时若缺失会自动复制，故排除避免双份页面）；
   - 内部文档：`RELEASE_POLICY.md`、`CF_PROXY.md`、`LAN_TERRACOTTA-TEST-REPORT.md`、
     `MOD_SCHEMAS.md`、`.docs-legacy`。
-- **保留**：帮助抽屉白名单 18 篇用户文档 + `CHANGELOG.md` + `LICENSE`。
-- **验证**：新增 `release_package_purity` 测试 16 项（规则覆盖 / check-attr 生效 /
+- **保留**：帮助抽屉白名单 18 篇用户文档 + `CHANGELOG.md` + `LICENSE` +
+  `core/package-lock.json`（锁文件进包，遵循 V3.8.5「依赖版本可复现」决策）。
+- **回退（2026-12-13）**：`core/package-lock.json` 恢复保留。此前一度按「本地 `npm install`
+  则排除」的口径把它移出发行包，现撤销——wow.bat/sh 虽是本地 `npm install`，但锁文件
+  能保证用户安装到与开发期一致的依赖版本，利大于弊。对应测试断言从「排除项」改列为
+  「必进包项」。
+- **验证**：新增 `release_package_purity` 测试（规则覆盖 / check-attr 生效 /
   必需项未误排除 / 排除项仍在仓库），全量 `npm test` 通过；提交后从 HEAD 实打
   `git archive` 逐项核对包内容。
 
