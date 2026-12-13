@@ -639,7 +639,7 @@ schemeCmd
     .command('create <name>')
     .description('创建新方案')
     .option('-v, --version <version>', 'Minecraft 版本 (默认: 1.20.1)')
-    .option('-t, --type <type>', '核心类型 (vanilla/forge/fabric/neoforge/quilt/mohist/catserver/paper)，模组加载器随类型自动确定，不再单独询问')
+    .option('-t, --type <type>', '核心类型 (vanilla/forge/fabric/neoforge/quilt/paper/purpur/mohist/catserver/leaves)，模组加载器随类型自动确定，不再单独询问')
     .option('-b, --build <id>', '构建标识（Mohist 为数字构建号；留空自动选择最新）')
     .action(async (name, options) => {
         const SchemeManager = load('./scheme_manager');

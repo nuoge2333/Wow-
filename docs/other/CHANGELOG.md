@@ -127,6 +127,31 @@
 
 ---
 
+## [未发版修复] — 2026-12-13：创建方案类型清单对齐可安装核心（移除装不上的类型）
+
+> 按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行并入正式版本号。
+> 本次只改创建入口的类型清单 + 提交双端推送，不升版本号、不打 tag、不发 Release。
+
+- **问题**：三处「创建方案」入口的类型清单各自为政，且含 `installer.js` 中
+  `kind: 'unsupported'` 的类型——用户选了能创建方案，但装核心时必然失败：
+  - `spigot` / `bukkit`：官方不提供预编译 jar，需 BuildTools 现场构建（装不上）；
+  - `arclight`：根本不在 `SERVER_SOURCES`，`install()` 直接抛「不支持的服务端类型」。
+  - 同时遗漏了 installer 早已支持的类型（`quilt` / `catserver` / `purpur` / `leaves`）。
+- **权威清单**：以 `installer.js SERVER_SOURCES` 的 10 种「可安装」类型为唯一标准：
+  `vanilla / forge / fabric / neoforge / quilt / paper / purpur / mohist / catserver / leaves`。
+- **三处入口对齐**：
+  - TUI 菜单 `interactive.js` 的 `sTypes`：移除 spigot/bukkit，补 quilt/catserver；
+  - CLI `scheme create -t` 帮助枚举：补 purpur/leaves；
+  - Web `scheme.html` 的 `new-type` 下拉：移除 spigot/arclight，补 quilt（`other` 自定义逃生舱保留）；
+  - Web 双副本 `web/` 与 `themes/default/` 逐字节同步。
+- **不动**：`wow clone` 的 `CLONE_TYPES`（客户端克隆，独立入口，本就不含被移除类型）；
+  `down.html` 的 spigot/bukkit/arclight 是模组/插件**下载筛选器**（平台映射），非创建方案。
+- **验证**：新增 `create_scheme_types` 测试 12 项（从 installer 源码解析权威清单，
+  断言三处入口完全一致、unsupported 类型零出现、双副本一致），同步更新 `interactive_menu`
+  的 `-t` 帮助断言；全量 `npm test` 通过。
+
+---
+
 ## [未发版修复] — 2026-12-13：发行包纯净版（Release zip 强制排除开发/运行时文件）
 
 > 按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行并入正式版本号。
