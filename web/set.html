@@ -777,7 +777,9 @@
                             showToast(r.output ? r.output.trim().split('\n').slice(-1)[0] : `主题 ${name} 检查更新完成`, 'success');
                             loadThemes(themeFilter.value);
                         } else {
-                            await apiExec('theme switch', [name]);
+                            // 非交互子进程必须显式 --yes：前端已有 confirm 语义（切换主题是明确的用户操作），
+                            // 不传会让 theme switch 在 stdin 非 TTY 下静默取消。
+                            await apiExec('theme switch', [name, '--yes']);
                             showToast(`已切换到主题: ${name}，请刷新页面查看效果`, 'success');
                             loadThemes(themeFilter.value);
                         }

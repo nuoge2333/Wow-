@@ -166,8 +166,12 @@ class ThemeManager {
 
     /**
      * 切换主题（带警告）
+     * @param {string} name 主题名
+     * @param {readline.Interface} [existingRl] TUI 传入的共享 readline
+     * @param {object} [opts] 选项
+     * @param {boolean} [opts.assumeYes] 跳过交互确认（Web 面板非 TTY 场景，前端已有确认弹窗）
      */
-    async switch(name, existingRl) {
+    async switch(name, existingRl, opts = {}) {
         const themePath = path.join(this.themesDir, name);
         if (!fs.existsSync(themePath)) {
             throw new Error(`主题 ${name} 不存在`);
@@ -179,11 +183,16 @@ class ThemeManager {
         console.warn('⚠️ 主题包由第三方提供，可能包含恶意代码。');
         console.warn('⚠️ 请确保您信任此主题包的来源。');
         console.warn('⚠️ =================================================');
-        
-        const confirm = await this._askConfirm('是否继续切换主题？ (y/N): ', existingRl);
-        if (confirm.toLowerCase() !== 'y') {
-            console.log('切换已取消');
-            return;
+
+        // 非交互（Web / 脚本）场景：前端/调用方已确认过，跳过 stdin 确认。
+        // 注意必须完全不调用 _askConfirm——子进程 stdin 非 TTY 时它会立即拿到空值，
+        // 导致「切换已取消」而被误判成成功（曾使 Web 主题切换静默失效）。
+        if (!opts.assumeYes) {
+            const confirm = await this._askConfirm('是否继续切换主题？ (y/N): ', existingRl);
+            if (String(confirm).toLowerCase() !== 'y') {
+                console.log('切换已取消');
+                return false;
+            }
         }
 
         // 验证主题完整性
@@ -203,6 +212,7 @@ class ThemeManager {
 
         // 复制到 web/ 目录
         this._applyTheme(name);
+        return true;
     }
 
     /**

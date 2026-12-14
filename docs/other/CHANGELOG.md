@@ -127,6 +127,23 @@
 
 ---
 
+## [未发版修复] — 2026-12-10：修复 Web 面板 theme switch 无法切换主题
+
+> 按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行并入正式版本号。
+> 本次只修主题切换交互链路 + 提交双端推送，不升版本号、不打 tag、不发 Release。
+
+- **根因**：
+  - Web 设置页经 `apiExec('theme switch', [name])` 用子进程执行，stdin 非 TTY；
+  - `ThemeManager.switch()` 内 `_askConfirm()` 在空 stdin 上拿不到 `y`，打印「切换已取消」后静默返回 `false`，前端误以为成功但主题没切；
+  - CLI `theme switch` 的 `.action()` 是同步回调，未 `await` 返回 Promise 的 `switch()`，失败信号被丢弃。
+- **修复**：
+  - `theme_manager.switch(name, existingRl, opts = {})` 新增 `opts.assumeYes`，为真时完全不调用 `_askConfirm`（非 TTY 下绝不进入交互确认）；成功返回 `true`、取消返回 `false`；
+  - `cli.js` 的 `theme switch` 增加 `-y, --yes` 选项，`.action()` 改为 `async` 并 `await themeManager.switch(..., { assumeYes })`；非 TTY 且未带 `--yes` 时明确报错并置 `exitCode=1`，不再静默取消，口径与 `scheme delete --yes` 一致；
+  - `web/set.html`（及 `themes/default/set.html` 双副本）改为 `apiExec('theme switch', [name, '--yes'])`；前端已有确认弹窗，子进程无需二次确认。
+- **验证**：新增 `theme_switch_web` 测试 10 项（switch 确认闸门 / CLI `--yes` 与 `await` / 非 TTY 前置拦截写在 switch 调用之前 / Web 传参 / 双副本一致 / 临时目录真实切换并应用 / 不存在主题抛错）；专项 10/10 通过，全量 `npm test`（121 个文件）零失败。
+
+---
+
 ## [未发版修复] — 2026-12-13：下载队列任务支持取消与重试（每条任务操作按钮）
 
 > 按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行并入正式版本号。

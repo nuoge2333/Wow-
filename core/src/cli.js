@@ -1286,14 +1286,28 @@ themeCmd
 themeCmd
     .command('switch <name>')
     .description('切换主题')
-    .action((name) => {
+    .option('-y, --yes', '跳过交互确认（Web 面板 / 脚本等非交互场景必须显式传）')
+    .action(async (name, options) => {
         const ThemeManager = load('./theme_manager');
         if (!ThemeManager) return;
         const themeManager = new ThemeManager();
+
+        // Web 面板经 /api/exec 用子进程执行，stdin 非 TTY：
+        // 不显式 --yes 时 _askConfirm 会拿到空输入导致「切换已取消」静默失败。
+        // 保持与 scheme delete 一致的口径：非交互必须显式 --yes。
+        const assumeYes = !!(options && options.yes);
+        if (!assumeYes && !process.stdin.isTTY) {
+            console.error('❌ 非交互环境切换主题必须显式加 --yes（Web 面板会自动传）');
+            process.exitCode = 1;
+            return;
+        }
+
         try {
-            themeManager.switch(name);
+            const ok = await themeManager.switch(name, undefined, { assumeYes });
+            if (ok === false) console.log('切换已取消');
         } catch (e) {
             console.error(`❌ 切换失败: ${e.message}`);
+            process.exitCode = 1;
         }
     });
 
