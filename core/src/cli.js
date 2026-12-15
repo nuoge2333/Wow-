@@ -3173,8 +3173,22 @@ async function registerPlugins() {
  *   使旧 token 立即失效（用户明确要求）。
  * - WOW_WEB_AUTH_TOKEN 环境变量仍是运行时最高优先级（在 getJwtSecret 内判定），
  *   那是给 CI / 集成测试显式固定密钥用的；本函数只负责 wow.yaml 里的值轮换。
+ *
+ * 失败根因（2026-12-15）：轮换只应发生在「用户主动启动一个 wow 进程」时。
+ * 但 Web 面板的「启动服务器 / 任何 exec 指令」会通过 spawn 拉起一个全新的
+ * cli.js 子进程去执行单条命令——它同样跑到这个顶层 IIFE，于是每次点击启服
+ * 都轮换一次 JWT 密钥；常驻 Web 服务进程用新密钥校验，浏览器里旧 token 立即
+ * 失效 → 前端 catch 到 401 跳登录页，表现为「一 server start 就要重新登录」。
+ * 这与「记住我 / 7 天会话 / 启停不影响登录」直接冲突。
+ *
+ * 修复：内部 spawn 的子命令进程统一带 WOW_INTERNAL_SPAWN=1（见 web_service
+ * execCommand / web_task / server.runWowSubcommand 三处），这里检测到就跳过轮换。
+ * 只有用户真正从终端启动 wow 才轮换，保留 11-16「主动启动让旧会话失效」的原意。
  */
 function rotateWebAuthTokenOnStart() {
+    // Web / REPL 内部派生的单命令子进程：不得轮换共享的 JWT 密钥，
+    // 否则会让当前 Web 会话里其它页面持有的 token 集体失效。
+    if (process.env.WOW_INTERNAL_SPAWN === '1') return;
     try {
         config.setConfig('web.auth_token', crypto.randomBytes(32).toString('hex'));
     } catch (e) {

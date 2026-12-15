@@ -3694,8 +3694,12 @@ function execCommand(command, args = []) {
         const cliPath = path.join(__dirname, 'cli.js');
         const fullArgs = [cliPath, mainCmd, ...subParts, ...argList];
 
+        // WOW_INTERNAL_SPAWN=1：这是 Web 内部派生的单命令子进程，cli.js 顶层
+        // 的 rotateWebAuthTokenOnStart 检测到后跳过 JWT 密钥轮换，避免每执行
+        // 一条指令（尤其是 server start）就把浏览器手里的 token 踢成失效。
         const proc = spawn(process.execPath, fullArgs, {
-            cwd: path.join(__dirname, '..')
+            cwd: path.join(__dirname, '..'),
+            env: { ...process.env, WOW_INTERNAL_SPAWN: '1' }
         });
 
         let output = '';

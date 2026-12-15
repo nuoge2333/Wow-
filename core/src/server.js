@@ -296,9 +296,12 @@ function MemoryWriteStream(owner) {
  */
 function runWowSubcommand(args, logFile) {
     return new Promise((resolve, reject) => {
+        // WOW_INTERNAL_SPAWN=1：控制台派生的单命令子进程不得轮换 JWT 密钥，
+        // 否则在 :wow 视图里敲一条 wow 指令就会让已登录的 Web 会话掉线。
         const child = spawn(process.execPath, [path.join(__dirname, 'cli.js'), ...args], {
             stdio: ['ignore', 'pipe', 'pipe'],
-            windowsHide: true
+            windowsHide: true,
+            env: { ...process.env, WOW_INTERNAL_SPAWN: '1' }
         });
         const tee = (chunk, isErr) => {
             if (isErr) process.stderr.write(chunk);

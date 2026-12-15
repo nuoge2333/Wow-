@@ -119,9 +119,11 @@ function runTask(opts = {}) {
     const cliPath = path.join(__dirname, 'cli.js');
     let child;
     try {
+        // WOW_INTERNAL_SPAWN=1：任务队列派生的单命令子进程不得轮换 JWT 密钥，
+        // 否则下载/装模组等任务会顺带把当前 Web 会话的 token 踢失效。
         child = spawn(process.execPath, [cliPath, ...argv], {
             cwd: path.join(__dirname, '..'),
-            env: { ...process.env, FORCE_COLOR: '0' }
+            env: { ...process.env, FORCE_COLOR: '0', WOW_INTERNAL_SPAWN: '1' }
         });
     } catch (e) {
         const failed = Queue.update(task.id, { status: '失败', progress: 100, message: `启动失败: ${e.message}`, stage: '启动失败' });

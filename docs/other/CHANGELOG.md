@@ -127,6 +127,31 @@
 
 ---
 
+## [未发版修复] — 2026-12-15：修复「一启动服务器就掉登录」（JWT 密钥被内部子进程轮换）
+
+> 按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行并入正式版本号。
+> 本次只修鉴权链路 + 提交双端推送，不升版本号、不打 tag、不发 Release。
+
+- **根因**：JWT 密钥来自持久化配置 `web.auth_token`，本应稳定；但 `cli.js` 顶层 IIFE 无条件调用
+  `rotateWebAuthTokenOnStart()`，每次 CLI 进程启动都轮换密钥。Web 面板点「启动服务器」经
+  `/api/exec` → `execCommand()` → `spawn` 一个全新 `cli.js server start` 子进程，它启动即轮换密钥；
+  常驻 Web 服务下次校验用新密钥，浏览器里旧 token 立即失效 → 前端跳登录页。与「记住我 / 7 天会话 /
+  启停不影响登录」直接冲突，且任何 exec 指令（装模组、任务队列、控制台子命令）都会误伤会话。
+- **修复**：区分「用户主动启动 wow」与「内部派生的单命令子进程」——
+  - `rotateWebAuthTokenOnStart()` 增加闸门：`process.env.WOW_INTERNAL_SPAWN === '1'` 时跳过轮换；
+  - 三处内部 spawn 统一注入 `WOW_INTERNAL_SPAWN: '1'`：
+    `web_service.execCommand`（HTTP `/api/exec` 与 WebSocket command 共用）、`web_task`（异步任务队列）、
+    `server.runWowSubcommand`（TUI `:wow` 视图子命令）；
+  - 保留顶层启动仍轮换的原安全语义（兼容 `auth_token_rotate` 既有断言）。
+- **验证**：
+  - 新增 `auth_token_rotate_internal_spawn` 测试 10 项（动态：顶层轮换 / 内部不轮换 / 连续 spawn /
+    旧 JWT 仍可校验 / 顶层恢复轮换；静态：闸门 + 三处接线）；
+  - 新增 `server_start_no_logout_e2e` 测试 5 项（真实起 Web 服务 + 登录后触发 exec，旧 token 持续有效）；
+  - 反证：临时移除闸门后 e2e 精确复现原 bug（token 被改 + verify valid=false），恢复后通过；
+  - 全量 `npm test` 123 个文件零失败。
+
+---
+
 ## [未发版修复] — 2026-12-10：修复 Web 面板 theme switch 无法切换主题
 
 > 按 `RELEASE_POLICY.md`「先记」惯例记录，待下次发行并入正式版本号。
