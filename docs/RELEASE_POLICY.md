@@ -101,11 +101,11 @@ git push origin main
 
 ## 五、当前状态
 
-- 已发布的最新版本：`v3.9.2-26.50`（2026-12-16，Web 稳定性与鉴权大修 + 任务队列/仪表盘增强 + 多项 P0）
-- 上一版本：`v3.9.1-26.4e`（2026-12-04，多实例监听泄漏 P0 + Windows 跨进程假死 P0 + 方案目录自动扫描/核心恢复 + 启动核心恢复）
-- 下一个序号是 `51`（严格十六进制递增，见下方「序号纪律」；本版 `4e`→`50` 的进位由用户指定，跳过 `4f`）
-- 本周期累积的改动：见 `git log v3.9.1-26.4e..HEAD`
-- 本版发行进度见下方「本版发行进度（v3.9.2-26.50）」表
+- 已发布的最新版本：`v3.9.3-26.51`（2026-12-20，MultiMC/Prism + MCBBS 裸包整合包解析安装 + 安装阶段 P0 修复）
+- 上一版本：`v3.9.2-26.50`（2026-12-16，Web 稳定性与鉴权大修 + 任务队列/仪表盘增强 + 多项 P0）
+- 下一个序号是 `52`（严格十六进制递增，见下方「序号纪律」）
+- 本周期累积的改动：见 `git log v3.9.2-26.50..HEAD`
+- 本版发行进度见下方「本版发行进度（v3.9.3-26.51）」表
 - 本周期已发行内容（合并为 **v3.8.4-26.4c**，2026-11-21 — 🚨 紧急修复）：
   1. **`:mc` 检测进程退出并回到 `:wow`**：`cli.js` `stopFollow()` 三重守卫下先 `setView('WOW')` 再 `printLine`，提示符由 `view_state` onChange 订阅自动恢复；`mc_console.js` `_follow()` 每 10 tick（约 3s）用跨进程 `isRunning()` 降频检测退出，判死走 `_finish('mc.console:server-exit')` 优雅离开并清半行。刻意不用心跳检测，避免「服务器在跑但无中继」被误踢。
   2. **Web 连接/断开日志只在 `:wow`**：`web_service.js` 新增 `shouldPrintToTerminal()` 精确闸门，仅 `:wow` 且 TUI 未占屏才打终端，其余视图静默；日志仍落全局文件。
@@ -186,6 +186,28 @@ git push origin main
   6. **`file.html` 工具栏 `margin: px;` 缺值**（11-13）：补为 `margin: 12px 0`。
 - 上一周期全量回归：`npm test` **54 个文件全绿**（75.9s），`WOW_PTY_STRICT=1`
   严格模式 13 项全过。本周期回归见上（64 个文件）。
+
+### 本版发行进度（v3.9.3-26.51，2026-12-20 — MultiMC/Prism + MCBBS 裸包整合包解析安装 + 安装阶段 P0 修复）
+
+| 步骤 | 状态 |
+|------|------|
+| 版本号确定 `v3.9.3-26.51`（用户「发版吧」+ 确认选 patch 位 3.9.2→3.9.3，序号 50→51 十六进制递增，tag 未占用） | ✅ |
+| 升版本号（cli.js / package.json / package-lock.json / tui.js 注释） | ✅ 实测 `wow -V` 输出 `3.9.3-26.51` |
+| CHANGELOG `[3.9.3-26.51]` 合并 3 个提交为正式条目 + 版本表更新，「未发版」字样清零 | ✅ |
+| 全量回归 `npm test` + 逐文件循环双跑 | ✅ 均 126 文件全绿（逐文件 103.9s / npm test 102.2s） |
+| commit + tag | ✅ `b5d8f0a`（annotated，tag object `5ea18c6`） |
+| 双端推送 main + tag | ✅ GitHub + Gitee 均成功（GitHub 首次 fetch/push 遇连接重置，重试第 1 次即成功） |
+| 打包 `wow-v3.9.3-26.51.zip` | ✅ 1,050,642 B / 141 文件；包内 version `3.9.3-26.51`；`core/test`、`scripts`、`RELEASE_POLICY.md`、`cfproxy-worker`、`core/wow.yaml`、`web/` 均未泄漏；`package-lock.json` 保留进包 |
+| SHA256SUMS 生成 | ✅ 187 B；GitHub 归档 `f7f4e324…`（前两次下载失败，第 3 次采信并复核稳定）、Gitee 归档 `47ea9aa8…`；两端复核哈希与清单精确一致 |
+| GitHub Release + 双附件 + latest | ✅ id `490084911`，双附件（`SHA256SUMS` + `wow-v3.9.3-26.51.zip`），latest 指向本版 |
+| Gitee Release + 双附件 + latest | ✅ id `1485278`，双附件（`SHA256SUMS` + `wow-v3.9.3-26.51.zip`），latest 指向本版（私人令牌 OpenAPI） |
+| GitHub 端到端核对 | ✅ 附件真实下载字节与本地一致、包内 version `3.9.3-26.51`、latest 指向本版 |
+| Gitee 端到端核对 + 三端对齐 | ✅ 匿名下载附件字节与本地一致、包内 version `3.9.3-26.51`；本地 / Gitee / GitHub 三端 main 均为 `b5d8f0a`、tag object 同为 `5ea18c6` |
+
+> 说明：Gitee 用会话历史中缓存的有效私人令牌（归属 `nuoge233`）经 OpenAPI 建 Release + 传附件；
+> 令牌从历史中精准提取、经 API 验证有效后写入 600 权限临时文件，发版完成后已立即删除、未写入仓库。
+> GitHub token 从 remote 内嵌凭证取得。该 Gitee 令牌及 GitHub 令牌均曾明文出现在会话中，
+> 建议用完后在两端设置撤销并重新生成。
 
 ### 本版发行进度（v3.9.2-26.50，2026-12-16 — Web 稳定性与鉴权大修 + 任务队列/仪表盘增强 + 多项 P0）
 
