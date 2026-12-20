@@ -16,6 +16,30 @@ const SchemeManager = require('./scheme_manager');
 const ServerManager = require('./server');
 const stdinSession = require('./stdin_session');
 
+// ==================== 整合包格式常量 ====================
+
+// MultiMC / Prism 实例的加载器组件 uid → wow 内部加载器名。
+// 不同启动器对同一加载器用的 uid 不同，这里统一收口。
+// 参考：MultiMC 的 net.minecraftforge；Prism 的 net.fabricmc.fabric-loader 等。
+const MMC_LOADER_UIDS = {
+    'net.minecraftforge': 'forge',
+    'forge': 'forge',
+    'net.fabricmc.fabric-loader': 'fabric',
+    'fabric': 'fabric',
+    'fabric-loader': 'fabric',
+    'org.quiltmc.quilt-loader': 'quilt',
+    'quilt': 'quilt',
+    'quilt-loader': 'quilt',
+    'net.neoforged': 'neoforge',
+    'neoforged': 'neoforge',
+    'neoforge': 'neoforge'
+};
+
+// 加载器 → 服务端核心类型。installer.install() 只认这四种 + vanilla。
+const LOADER_TO_CORE_TYPE = {
+    forge: 'forge', fabric: 'fabric', quilt: 'quilt', neoforge: 'neoforge'
+};
+
 /**
  * 问一行，优先复用调用方传进来的 readline。
  *
@@ -95,7 +119,7 @@ class PackGenerator {
         // 3. 解析 manifest
         const manifest = await this._parseManifest(extractDir);
         if (!manifest) {
-            throw new Error('未找到 manifest.json 或 modpack.json');
+            throw new Error('未找到可识别的整合包清单（manifest.json / modrinth.index.json / mmc-pack.json）');
         }
 
         console.log(`   Minecraft 版本: ${manifest.minecraft}`);
@@ -128,11 +152,14 @@ class PackGenerator {
         }
 
         // 5. 创建临时方案
+        //    核心类型按加载器映射：fabric/quilt/neoforge 必须装对应服务端核心，
+        //    早期只有 forge 特判、其余一律 vanilla，会让 Fabric 整合包装出纯原版核心。
         const schemeName = `pack_install_${Date.now()}`;
+        const coreType = LOADER_TO_CORE_TYPE[String(manifest.loader || '').toLowerCase()] || 'vanilla';
         await this.schemeManager.create(schemeName, {
             version: manifest.minecraft,
             loader: manifest.loader,
-            type: manifest.loader === 'forge' ? 'forge' : 'vanilla'
+            type: coreType
         });
 
         // 6. 安装模组
@@ -179,13 +206,25 @@ class PackGenerator {
         }
 
         // 7. 复制配置文件（优先 overrides/config，其次顶层 config）
-        const configSrc = manifest.overrides
-            ? path.join(extractDir, manifest.overrides, 'config')
-            : path.join(extractDir, 'config');
+        const contentBase = manifest.overrides
+            ? path.join(extractDir, manifest.overrides)
+            : extractDir;
+        const configSrc = path.join(contentBase, 'config');
         if (fs.existsSync(configSrc)) {
             const configDest = path.join(this.serverDir, 'config');
             fs.copySync(configSrc, configDest);
             console.log('✅ 配置文件已复制');
+        }
+
+        // 7b. 复制其余随包内容目录（MultiMC/Prism 的 .minecraft 下常见）。
+        //     CurseForge/Modrinth 的 overrides 里也可能带这些，统一处理。
+        //     这些目录在方案根 / 内容根下平铺，直接同名复制到方案目录即可。
+        const PACK_CONTENT_DIRS = ['resourcepacks', 'shaderpacks', 'defaultconfigs'];
+        for (const dir of PACK_CONTENT_DIRS) {
+            const src = path.join(contentBase, dir);
+            if (!fs.existsSync(src)) continue;
+            fs.copySync(src, path.join(this.serverDir, dir));
+            console.log(`✅ 随包内容已复制: ${dir}`);
         }
 
         // 8. 复制世界（如果用户选择了现有存档）
@@ -338,9 +377,16 @@ class PackGenerator {
     }
 
     /**
-     * 解析 manifest（CurseForge manifest.json 或 Modrinth modrinth.index.json）
+     * 解析 manifest（CurseForge manifest.json / Modrinth modrinth.index.json /
+     * MultiMC·Prism mmc-pack.json）。
+     *
+     * 检测顺序：MultiMC/Prism 优先——因为它的 mmc-pack.json 可能藏在子目录，
+     * 且不会与 CF/MR 的清单文件共存，先判定它可避免误落在顶层 config 上。
      */
     async _parseManifest(extractDir) {
+        const mmc = this._detectAndParseMultiMC(extractDir);
+        if (mmc) return mmc;
+
         const possibleFiles = ['manifest.json', 'modpack.json', 'pack.json', 'modrinth.index.json'];
         for (const file of possibleFiles) {
             const manifestPath = path.join(extractDir, file);
@@ -355,8 +401,12 @@ class PackGenerator {
             // —— CurseForge 规范：minecraft.version + minecraft.modLoaders[].id ——
             const mc = data.minecraft || data.version || '1.20.1';
             const mcVersion = (typeof mc === 'string') ? mc : (mc.version || '1.20.1');
-            // modLoaders id 形如 fabric-0.16.10 / forge-47.3.0 → 取前缀作为加载器名
-            const rawLoader = data.loader || (Array.isArray(data.modLoaders) && data.modLoaders[0] && data.modLoaders[0].id) || data.modLoader || 'forge';
+            // modLoaders id 形如 fabric-0.16.10 / forge-47.3.0 → 取前缀作为加载器名。
+            // 标准 CF 清单把加载器写在 minecraft.modLoaders[]，旧格式/第三方在顶层 modLoaders，
+            // 两处都兼容（早期只读顶层，导致标准 fabric 包被误判为 forge）。
+            const cfLoaders = (mc && Array.isArray(mc.modLoaders) && mc.modLoaders) ||
+                (Array.isArray(data.modLoaders) && data.modLoaders) || [];
+            const rawLoader = data.loader || (cfLoaders[0] && cfLoaders[0].id) || data.modLoader || 'forge';
             const loader = String(rawLoader).split('-')[0] || 'forge';
             // 随包分发的模组/配置目录（CF 规范用 overrides；旧格式平铺在顶层）
             const overrides = data.overrides || null;
@@ -365,6 +415,132 @@ class PackGenerator {
             return { minecraft: mcVersion, loader, mods, overrides, config: data.config || {}, extraFiles: [] };
         }
         return null;
+    }
+
+    // ==================== MultiMC / Prism 整合包 ====================
+
+    /**
+     * 检测并解析 MultiMC / Prism 实例包。
+     *
+     * 判定特征：压缩包内存在 `mmc-pack.json`（可位于根目录，也可位于一层子目录，
+     * 甚至更深——Prism 导出包常见「实例名/mmc-pack.json」结构），且 JSON 顶层
+     * 带 `components[]`。兼容伴随的 `instance.cfg`（仅用于取实例名，不做强依赖）。
+     *
+     * 内容目录：MultiMC/Prism 把 mods/config/resourcepacks 等放在 `.minecraft/`
+     * 或 `minecraft/` 下（相对实例根）；部分导出包直接平铺在实例根。这里把
+     * 内容根归一化为「相对 extractDir 的路径」，作为 overrides 返回，让 install()
+     * 现有的 `overrides/mods`、`overrides/config` 复制逻辑直接复用。
+     *
+     * @param {string} extractDir 整合包解压根目录
+     * @returns {object|null} 归一化内部结构；非 MultiMC 包返回 null
+     */
+    _detectAndParseMultiMC(extractDir) {
+        const root = this._findMultiMCRoot(extractDir, 0);
+        if (!root) return null;
+
+        let data;
+        try {
+            data = JSON.parse(fs.readFileSync(root.packFile, 'utf8'));
+        } catch (e) {
+            throw new Error(`MultiMC/Prism mmc-pack.json 解析失败: ${e.message}`);
+        }
+        if (!data || !Array.isArray(data.components)) return null;
+
+        // 版本：优先 net.minecraft 组件的 version，其次 cachedVersion。
+        const components = data.components;
+        const mcComp = components.find(c => c && c.uid === 'net.minecraft');
+        let mcVersion = mcComp && (mcComp.version || mcComp.cachedVersion);
+        if (!mcVersion) {
+            // 兜底：从 instance.cfg 或任意组件的 cachedRequires 里找 net.minecraft 版本
+            const cfg = this._readInstanceCfg(root.instanceDir);
+            mcVersion = cfg.MCVersion || null;
+        }
+        if (!mcVersion) {
+            throw new Error('MultiMC/Prism 整合包缺少 net.minecraft 版本，无法识别 Minecraft 版本');
+        }
+
+        // 加载器：按 uid 映射；跳过 net.minecraft 及未知 uid。
+        let loader = null;
+        for (const c of components) {
+            if (!c || !c.uid || c.uid === 'net.minecraft') continue;
+            const mapped = MMC_LOADER_UIDS[String(c.uid).toLowerCase()];
+            if (mapped) { loader = mapped; break; }
+        }
+        if (!loader) loader = 'forge'; // 无加载器组件时按 forge 兜底（与其余格式一致性）
+
+        // 内容根：优先实例根下的 .minecraft / minecraft 子目录（含 mods/config 者）。
+        const contentRoot = this._findMMCContentRoot(root.instanceDir);
+        const overrides = this._toRelPath(extractDir, contentRoot);
+
+        return {
+            minecraft: String(mcVersion),
+            loader,
+            mods: [],
+            overrides,
+            config: {},
+            extraFiles: [],
+            inZipFiles: [],
+            packType: 'multimc'
+        };
+    }
+
+    /**
+     * 在目录树中查找 mmc-pack.json（限制深度，避免误扫整个临时目录）。
+     * @returns {{packFile: string, instanceDir: string}|null}
+     */
+    _findMultiMCRoot(dir, depth) {
+        if (depth > 2) return null;
+        let entries;
+        try { entries = fs.readdirSync(dir); } catch (e) { return null; }
+        if (entries.includes('mmc-pack.json')) {
+            return { packFile: path.join(dir, 'mmc-pack.json'), instanceDir: dir };
+        }
+        for (const name of entries) {
+            const sub = path.join(dir, name);
+            try {
+                if (!fs.statSync(sub).isDirectory()) continue;
+            } catch (e) { continue; }
+            const found = this._findMultiMCRoot(sub, depth + 1);
+            if (found) return found;
+        }
+        return null;
+    }
+
+    /**
+     * 找 MultiMC/Prism 实例的内容目录（.minecraft / minecraft），
+     * 都不存在则回退到实例根本身。
+     */
+    _findMMCContentRoot(instanceDir) {
+        for (const name of ['.minecraft', 'minecraft']) {
+            const candidate = path.join(instanceDir, name);
+            if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {
+                return candidate;
+            }
+        }
+        return instanceDir;
+    }
+
+    /**
+     * 读取 instance.cfg（INI 风格 key=value），失败返回空对象。
+     */
+    _readInstanceCfg(instanceDir) {
+        const cfgPath = path.join(instanceDir, 'instance.cfg');
+        const out = {};
+        if (!fs.existsSync(cfgPath)) return out;
+        try {
+            const lines = fs.readFileSync(cfgPath, 'utf8').split(/\r?\n/);
+            for (const line of lines) {
+                const m = line.match(/^\s*([A-Za-z0-9_.-]+)\s*=\s*(.*)$/);
+                if (m) out[m[1]] = m[2].trim();
+            }
+        } catch (e) { /* 读不到就算了 */ }
+        return out;
+    }
+
+    /** 绝对路径 → 相对 extractDir 的正斜杠路径（用于 overrides 语义）。 */
+    _toRelPath(baseDir, target) {
+        const rel = path.relative(baseDir, target).split(path.sep).join('/');
+        return rel || '.';
     }
 
     /**

@@ -128,6 +128,31 @@
 
 ---
 
+## [未发版] — MultiMC / Prism 整合包解析与安装
+
+> 以下为 `v3.9.2-26.50` 之后累积的改动，尚未发布新版本。
+
+### 新增
+
+- **MultiMC / Prism 整合包解析与安装**：`pack_generator.js` 的 `_parseManifest()` 现在优先检测 `mmc-pack.json` 实例包（可位于根目录或多层子目录），支持：
+  - 从 `components[]` 的 `net.minecraft` 组件读取 MC 版本（缺失时回退 `instance.cfg` 的 `MCVersion`）；
+  - 按 uid 映射加载器：`net.minecraftforge`→forge、`net.fabricmc.fabric-loader`→fabric、`org.quiltmc.quilt-loader`→quilt、`net.neoforged`→neoforge；
+  - 自动定位 `.minecraft/` 或 `minecraft/` 内容根，把 `mods/`、`config/`、`resourcepacks/`、`shaderpacks/`、`defaultconfigs/` 归一化为现有 overrides 复制链路，无需改动安装主流程。
+  - 兼容 CurseForge `manifest.json` 与 Modrinth `modrinth.index.json`，三种格式检测互不干扰。
+
+### 修复
+
+- **核心类型映射**：整合包安装原来只有 `forge` 走对应核心、其余一律 `vanilla`，导致 Fabric / Quilt / NeoForge 整合包装出纯原版核心。现按加载器映射到正确服务端核心类型。
+- **CurseForge 加载器识别**：标准 CF 清单把加载器写在 `minecraft.modLoaders[]`，原代码只读顶层 `modLoaders`，导致标准 Fabric 包被误判为 Forge。现两处均兼容。
+- **随包内容目录**：整合包安装补齐 `resourcepacks/`、`shaderpacks/`、`defaultconfigs/` 复制，MultiMC / Prism 包的资源包与光影包不再丢失。
+
+### 测试
+
+- 新增 `core/test/multimc_pack.test.js`（17 项）：根级/子目录实例、四类加载器 uid 映射、缺版本抛错、格式优先级、CF/MR 回归、类型映射与内容目录接线断言。
+- 全量 `npm test`：124 个文件全绿。
+
+---
+
 ## [3.9.2-26.50] — 2026-12-16：Web 稳定性与鉴权大修 + 任务队列/仪表盘增强 + 多项 P0
 
 > 本版汇总 12-05 ~ 12-15 一个发版周期内累积的全部改动，原周期内各修复条目整体并入本版本。
