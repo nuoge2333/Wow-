@@ -119,12 +119,16 @@ class PackGenerator {
         // 3. 解析 manifest
         const manifest = await this._parseManifest(extractDir);
         if (!manifest) {
-            throw new Error('未找到可识别的整合包清单（manifest.json / modrinth.index.json / mmc-pack.json）');
+            throw new Error('未找到可识别的整合包（需含 manifest.json / modrinth.index.json / mmc-pack.json，或含 mods/*.jar 的裸包）');
         }
 
+        const PACK_TYPE_LABEL = {
+            multimc: 'MultiMC/Prism', mcbbs: 'MCBBS/裸包', modrinth: 'Modrinth', curseforge: 'CurseForge'
+        };
+        console.log(`   整合包类型: ${PACK_TYPE_LABEL[manifest.packType] || '标准清单'}`);
         console.log(`   Minecraft 版本: ${manifest.minecraft}`);
         console.log(`   模组加载器: ${manifest.loader}`);
-        console.log(`   模组数量: ${manifest.mods?.length || 0}`);
+        console.log(`   远程模组: ${manifest.mods?.length || 0}${manifest.packType === 'mcbbs' ? '（随包模组安装时从 mods/ 复制）' : ''}`);
 
         // 4. 询问用户使用哪个存档
         const worldOption = await this._askWorldOption(existingRl);
@@ -382,6 +386,7 @@ class PackGenerator {
      *
      * 检测顺序：MultiMC/Prism 优先——因为它的 mmc-pack.json 可能藏在子目录，
      * 且不会与 CF/MR 的清单文件共存，先判定它可避免误落在顶层 config 上。
+     * MCBBS 裸包（无清单、模组直接塞在 mods/）作为最后兜底。
      */
     async _parseManifest(extractDir) {
         const mmc = this._detectAndParseMultiMC(extractDir);
@@ -414,7 +419,9 @@ class PackGenerator {
             const mods = (data.mods || data.files || []).filter(m => m && (m.url || m.file || m.projectID));
             return { minecraft: mcVersion, loader, mods, overrides, config: data.config || {}, extraFiles: [] };
         }
-        return null;
+
+        // 兜底：MCBBS / 无清单裸包（模组直接塞在 mods/ 里）
+        return this._detectAndParseBarePack(extractDir);
     }
 
     // ==================== MultiMC / Prism 整合包 ====================
@@ -541,6 +548,180 @@ class PackGenerator {
     _toRelPath(baseDir, target) {
         const rel = path.relative(baseDir, target).split(path.sep).join('/');
         return rel || '.';
+    }
+
+    // ==================== MCBBS / 裸包（无清单，模组直接塞在包内） ====================
+
+    /**
+     * 检测并解析「裸包」整合包（MCBBS 常见形态）。
+     *
+     * 这类包没有 manifest.json / mmc-pack.json 等任何清单，作者只是把客户端
+     * 的 mods / config / resourcepacks 等目录直接打包进 ZIP，甚至外面再套一层
+     * 以整合包命名的子目录。旧版 _parseManifest 找不到清单就返回 null，
+     * 导致「wow 不能识别」。这里作为最后兜底：只要找到含 .jar 的 mods 目录，
+     * 就认定是裸包，并从文件名 / 目录名推断 MC 版本与加载器。
+     *
+     * 判定优先级（避免误判普通压缩包）：
+     *   1. 必须存在含 .jar 的 mods 目录（可能位于多级子目录）；
+     *   2. MC 版本从 version.json / 目录名 / jar 名 / 说明文本 里提取；
+     *   3. 加载器从 jar 名关键词（fabric-api / forge / neoforge 等）推断，
+     *      取出现次数最多的，兜底 forge。
+     *
+     * @returns {object|null} 归一化内部结构；找不到 mods/*.jar 返回 null
+     */
+    _detectAndParseBarePack(extractDir) {
+        const found = this._findBareModsDir(extractDir, 0);
+        if (!found) return null;
+
+        const { modsDir, contentRoot, jarFiles } = found;
+        const loader = this._inferBareLoader(jarFiles, contentRoot);
+        const mcVersion = this._inferBareVersion(extractDir, contentRoot, jarFiles);
+        const overrides = this._toRelPath(extractDir, contentRoot);
+
+        return {
+            minecraft: mcVersion,
+            loader,
+            mods: [],               // 随包 jar 由 install() 6b 从 overrides/mods 复制
+            overrides,
+            config: {},
+            extraFiles: [],
+            inZipFiles: [],
+            packType: 'mcbbs'
+        };
+    }
+
+    /**
+     * 递归查找含 .jar 的 mods 目录（限深 3），返回内容根与 mods 绝对路径。
+     * 内容根 = mods 目录的父目录，作为 overrides 语义使用。
+     */
+    _findBareModsDir(dir, depth) {
+        if (depth > 3) return null;
+        let entries;
+        try { entries = fs.readdirSync(dir); } catch (e) { return null; }
+
+        // 本层直接有 mods/ 且里面是 jar → 命中
+        if (entries.includes('mods')) {
+            const modsDir = path.join(dir, 'mods');
+            try {
+                if (fs.statSync(modsDir).isDirectory()) {
+                    const jars = fs.readdirSync(modsDir).filter(f => /\.jar$/i.test(f));
+                    if (jars.length) {
+                        return { modsDir, contentRoot: dir, jarFiles: jars };
+                    }
+                }
+            } catch (e) { /* 继续深入 */ }
+        }
+        // 向下递归：.minecraft / minecraft / 其它子目录（兼容外面套一层整合包名）
+        for (const name of entries) {
+            const sub = path.join(dir, name);
+            try {
+                if (!fs.statSync(sub).isDirectory()) continue;
+            } catch (e) { continue; }
+            const found = this._findBareModsDir(sub, depth + 1);
+            if (found) return found;
+        }
+        return null;
+    }
+
+    /**
+     * 从 jar 文件名推断加载器，取关键词出现次数最多的；兜底 forge。
+     * 关键词顺序体现优先级：neoforge 含 forge，须先判定，否则会被 forge 抢走。
+     */
+    _inferBareLoader(jarFiles, contentRoot) {
+        const KEYWORDS = [
+            ['neoforge', /neoforge/i],
+            ['fabric', /fabric/i],
+            ['quilt', /quilt/i],
+            ['forge', /forge/i]
+        ];
+        const score = { neoforge: 0, fabric: 0, quilt: 0, forge: 0 };
+        for (const jar of jarFiles) {
+            // 一个 jar 只归给「第一个」命中的关键词：neoforge 含 forge 子串，
+            // 若重复计分会让 forge 反超 neoforge。KEYWORDS 已按具体度降序排列。
+            for (const [name, re] of KEYWORDS) {
+                if (re.test(jar)) { score[name] += 1; break; }
+            }
+        }
+        // 兜底信号：内容根下若有明确加载器 jar（如 fabric-server-launch.jar）
+        try {
+            const top = fs.readdirSync(contentRoot);
+            for (const f of top) {
+                if (/fabric-server-launch\.jar$/i.test(f)) score.fabric += 3;
+                if (/quilt-server-launch\.jar$/i.test(f)) score.quilt += 3;
+                if (/^forge-[\d.]+-[\d.]+\.jar$/i.test(f)) score.forge += 3;
+            }
+        } catch (e) { /* 忽略 */ }
+
+        let best = 'forge', bestScore = 0;
+        for (const [name] of KEYWORDS) {
+            if (score[name] > bestScore) { best = name; bestScore = score[name]; }
+        }
+        return best;
+    }
+
+    /**
+     * 推断 MC 版本，按置信度递减：
+     *   1. 内容根或解压根的 version.json / versions.json / *.json 里的 "version"/"id"；
+     *   2. 目录名中的 1.x.x（如 1.20.1-forge、整合包名_1.20.1）；
+     *   3. jar 名中的 1.x.x（取出现次数最多）；
+     *   4. 说明文本（README*.txt / 说明*.txt）中的 1.x.x；
+     *   5. 兜底 config 的 server.version，再兜底 1.20.1。
+     */
+    _inferBareVersion(extractDir, contentRoot, jarFiles) {
+        const MC_RE = /\b1\.\d{1,2}(?:\.\d{1,2})?\b/;
+        const pick = (text) => {
+            const m = String(text || '').match(MC_RE);
+            return m ? m[0] : null;
+        };
+
+        // 1. 版本描述 json
+        const versionFiles = ['version.json', 'versions.json', 'mcmod.info', 'pack.json'];
+        for (const base of [contentRoot, extractDir]) {
+            for (const vf of versionFiles) {
+                const p = path.join(base, vf);
+                if (!fs.existsSync(p)) continue;
+                try {
+                    const data = JSON.parse(fs.readFileSync(p, 'utf8'));
+                    const v = pick(data.version || data.id || data.mcVersion || data.gameVersion);
+                    if (v) return v;
+                } catch (e) { /* 非法 json 跳过 */ }
+            }
+        }
+
+        // 2. 目录名（解压根第一层 + 内容根第一层）
+        for (const base of [extractDir, contentRoot]) {
+            try {
+                for (const name of fs.readdirSync(base)) {
+                    const v = pick(name);
+                    if (v) return v;
+                }
+            } catch (e) { /* 忽略 */ }
+        }
+
+        // 3. jar 名，取众数
+        const counts = {};
+        for (const jar of jarFiles) {
+            const v = pick(jar);
+            if (v) counts[v] = (counts[v] || 0) + 1;
+        }
+        const ranked = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+        if (ranked.length) return ranked[0];
+
+        // 4. 说明文本
+        try {
+            for (const f of fs.readdirSync(extractDir)) {
+                if (!/\.(txt|md)$/i.test(f)) continue;
+                const v = pick(fs.readFileSync(path.join(extractDir, f), 'utf8'));
+                if (v) return v;
+            }
+        } catch (e) { /* 忽略 */ }
+
+        // 5. 兜底
+        try {
+            const v = pick(config.getConfig('server.version', '1.20.1'));
+            if (v) return v;
+        } catch (e) { /* 忽略 */ }
+        return '1.20.1';
     }
 
     /**

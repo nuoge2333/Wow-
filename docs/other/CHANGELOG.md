@@ -134,6 +134,11 @@
 
 ### 新增
 
+- **MCBBS / 裸包整合包识别安装**：针对 MCBBS 上大量「无清单、直接把模组塞进 `mods/`」的整合包，`_parseManifest()` 在三种标准清单均未命中后兜底检测裸包：
+  - 递归查找含 `mods/*.jar` 的内容根（支持裸包直接在根、外面套一层整合包名子目录、`.minecraft/` 三种布局）；
+  - 加载器从 jar 名关键词推断（fabric-api / neoforge / forge / quilt，取众数，neoforge 优先于 forge），版本从 `version.json`、目录名、jar 名众数、说明文本依次推断，兜底 `1.20.1`；
+  - 复用现有 overrides 复制链路，随包模组 / 配置 / 资源包 / 光影包照常落盘；
+  - 安装日志新增「整合包类型」回显（MCBBS/裸包），找不到清单时的错误提示也补上裸包形态说明。
 - **MultiMC / Prism 整合包解析与安装**：`pack_generator.js` 的 `_parseManifest()` 现在优先检测 `mmc-pack.json` 实例包（可位于根目录或多层子目录），支持：
   - 从 `components[]` 的 `net.minecraft` 组件读取 MC 版本（缺失时回退 `instance.cfg` 的 `MCVersion`）；
   - 按 uid 映射加载器：`net.minecraftforge`→forge、`net.fabricmc.fabric-loader`→fabric、`org.quiltmc.quilt-loader`→quilt、`net.neoforged`→neoforge；
@@ -149,7 +154,8 @@
 ### 测试
 
 - 新增 `core/test/multimc_pack.test.js`（17 项）：根级/子目录实例、四类加载器 uid 映射、缺版本抛错、格式优先级、CF/MR 回归、类型映射与内容目录接线断言。
-- 全量 `npm test`：124 个文件全绿。
+- 新增 `core/test/mcbbs_pack.test.js`（18 项）：根级/子目录/`.minecraft` 裸包、四类加载器推断与优先级、版本五源推断、误判防护、格式优先级、静态接线断言。
+- 全量 `npm test`：125 个文件全绿。
 
 ---
 
