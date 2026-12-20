@@ -140,7 +140,9 @@ const MESSAGES = {
         ],
         'fallback.ai_hint': '未能精准定位报错模组。你可以使用 wow logs analyze 调用 AI 进行深度解析。',
         'no_error_found': '日志中未匹配到已知错误特征，可能不是服务端自身的问题。',
-        'no_log': '未找到服务端日志，无法进行诊断。',
+        'no_log': '未找到服务端日志，服务器可能尚未完成安装或未启动。',
+        // P0：核心安装阶段失败的专用提示——模组尚未加载，删模组无效
+        'install.phase_hint': '当前处于核心安装/装配阶段，模组尚未加载，删除模组无效。请查看安装器日志或核心装配日志定位问题。',
 
         // —— 输出标题 ——
         'title.diagnosing': '正在进行本地初级诊断...',
@@ -213,7 +215,8 @@ const MESSAGES = {
         ],
         'fallback.ai_hint': 'Could not pinpoint the offending mod. Run `wow logs analyze` for AI analysis.',
         'no_error_found': 'No known error signature found in the log.',
-        'no_log': 'Server log not found; cannot diagnose.',
+        'no_log': 'Server log not found; the server may not have finished installing or started yet.',
+        'install.phase_hint': 'The core is still being installed/assembled; mods are not loaded yet, so removing mods has no effect. Check the installer log or core assembly log.',
 
         'title.diagnosing': 'Running local diagnosis...',
         'title.error': '[Error]',
@@ -1026,6 +1029,16 @@ function renderReport(result, opts = {}) {
     lines.push(paint('-'.repeat(W), 'gray'));
 
     if (!result || !result.findings || !result.findings.length) {
+        // P0：日志缺失时只输出 no_log 单一提示，不再叠加「未匹配到已知错误特征」——
+        // 没有日志就谈不上「匹配错误特征」，两句并列会误导用户去删模组。
+        if (result && result.noLog === true) {
+            lines.push(paint(`ℹ️  ${result.summary || t('no_log')}`, 'yellow'));
+            if (result.installPhase === true) {
+                lines.push(paint(`   ${t('install.phase_hint')}`, 'gray'));
+            }
+            lines.push(paint('='.repeat(W), 'cyan'));
+            return lines;
+        }
         lines.push(paint(`ℹ️  ${t('no_error_found')}`, 'yellow'));
         lines.push('');
         lines.push(paint(`💡 ${t('title.advice')}`, 'bold', 'green'));
@@ -1112,6 +1125,7 @@ function diagnoseOnCrash(opts = {}) {
         };
     }
     const print = opts.print !== false;
+    const installPhase = opts.installPhase === true;
     try {
         let logFile = opts.logFile;
         if (!logFile) {
@@ -1119,15 +1133,23 @@ function diagnoseOnCrash(opts = {}) {
             logFile = path.join(utils.getServerDir(), 'logs', 'latest.log');
         }
 
+        // P0：核心安装/装配阶段失败不是「服务器异常退出」，首行文案改为「核心安装失败」，
+        // 避免用户误以为是运行中崩溃、进而去删模组。
         if (opts.exitCode !== undefined && opts.exitCode !== null && print) {
             console.log('');
-            console.log(paint(`❌ 服务器异常退出，退出码: ${opts.exitCode}`, 'bold', 'red'));
+            console.log(paint(
+                installPhase
+                    ? `❌ 核心安装失败（退出码: ${opts.exitCode}）`
+                    : `❌ 服务器异常退出，退出码: ${opts.exitCode}`,
+                'bold', 'red'
+            ));
         }
 
         if (!logFile || !fs.existsSync(logFile)) {
             const result = {
                 ok: false, findings: [], suspects: [], localMods: [],
-                advice: [], fallback: true, aiHint: t('no_log'), summary: t('no_log')
+                advice: [], fallback: false, aiHint: null, summary: t('no_log'),
+                noLog: true, installPhase
             };
             if (print) renderReport(result).forEach(l => console.log(l));
             return result;
@@ -1135,6 +1157,15 @@ function diagnoseOnCrash(opts = {}) {
 
         const content = fs.readFileSync(logFile, 'utf8');
         const result = scanLog(content, { modsDir: opts.modsDir });
+        result.installPhase = installPhase;
+        // P0：安装阶段模组尚未加载，删模组建议全部无效——过滤掉 mod remove/toggle，
+        // 改为提示查看安装器/核心装配日志。
+        if (installPhase) {
+            result.advice = (result.advice || []).filter(a => !/\bwow mod (remove|toggle)\b/.test(a));
+            if (!result.advice.length) result.advice = [t('install.phase_hint')];
+            result.aiHint = null;
+            result.fallback = false;
+        }
         if (print) renderReport(result, { exitCode: opts.exitCode }).forEach(l => console.log(l));
         return result;
     } catch (e) {

@@ -27,6 +27,45 @@ const { logger } = require('./log');
 const BMCLAPI2 = 'https://bmclapi2.bangbang93.com';
 const MOJANG_META = 'https://launchermeta.mojang.com';
 
+// ==================== P0：安装阶段错误分类 ====================
+//
+// 安装器（java -jar forge-installer.jar）运行期输出的特征行。
+// 服务端模式必须带 --installServer；若误用客户端模式，安装器会打印
+// "Patching net/minecraft/client/..." 之类的行，随后往往退出码 1。
+// 旧实现用 stdio:'inherit' 直接透传，既捕获不到这些行，也无法在失败时
+// 区分「安装阶段」与「服务器运行阶段」，导致上层把安装失败误判为服务器崩溃。
+const CLIENT_MODE_PATTERNS = [
+    /Patching\s+net[\/\\.]minecraft[\/\\.]client\b/i,
+    /patching.*client/i,
+    /net[\/\\.]minecraft[\/\\.]client\./i,
+    /client\.jar\b/i,
+    /MinecraftClient\b/i,
+    /Downloading client/i
+];
+
+/**
+ * 结构化安装错误：携带阶段标记、安装器尾部输出与日志路径，
+ * 供上层（pack_generator / server）区分「核心安装失败」与「服务器崩溃」。
+ */
+class CoreInstallError extends Error {
+    constructor(message, meta = {}) {
+        super(message);
+        this.name = 'CoreInstallError';
+        this.phase = 'core-install';
+        this.clientMode = meta.clientMode === true;
+        this.tail = Array.isArray(meta.tail) ? meta.tail : [];
+        this.installLogPath = meta.installLogPath || null;
+        this.exitCode = meta.exitCode;
+        this.cause = meta.cause || null;
+    }
+}
+
+/** 检测一行安装器输出是否为「误用客户端安装模式」特征 */
+function looksLikeClientMode(line) {
+    const s = String(line == null ? '' : line);
+    return CLIENT_MODE_PATTERNS.some(re => re.test(s));
+}
+
 // vanilla 版本清单镜像源轮换顺序：默认配置 → mojang 官方 → bangbang93
 function vanillaManifestMirrors(defaultMirror) {
     return [defaultMirror, MOJANG_META, BMCLAPI2].filter(Boolean);
@@ -804,15 +843,79 @@ class Installer {
     }
 
     /**
-     * 运行安装器（java -jar），实时输出安装日志
+     * 运行安装器（java -jar），实时输出安装日志。
+     *
+     * P0：从 stdio:'inherit' 改为 pipe——
+     *   1. 实时检测客户端安装模式特征（Patching net/minecraft/client/…），
+     *      命中立即 kill 安装器并抛「客户端模式误用」错误，服务端必须 --installServer；
+     *   2. 环形缓冲最后 MAX 行输出，安装失败时随错误附上，供上层报「核心安装失败」；
+     *   3. 捕获的输出仍逐行透传到终端，保持原有实时可见性。
+     *
+     * @returns {Promise<void>} 失败时抛 CoreInstallError
      */
     _runInstaller(java, args, cwd) {
         return new Promise((resolve, reject) => {
-            const child = spawn(java, args, { cwd, stdio: 'inherit', windowsHide: true });
-            child.on('error', e => reject(new Error(`启动 java 失败: ${e.message}（请确认已安装 Java 并可在 PATH 中调用）`)));
+            const MAX = 40;
+            const tail = [];
+            let clientMode = false;
+            let clientModeLine = '';
+            let settled = false;
+            let child;
+
+            const pushLine = (chunk) => {
+                const text = String(chunk == null ? '' : chunk);
+                // 逐行透传，保持实时可见
+                process.stdout.write(text);
+                for (const line of text.split(/\r?\n/)) {
+                    if (!line) continue;
+                    tail.push(line);
+                    if (tail.length > MAX) tail.shift();
+                    if (!clientMode && looksLikeClientMode(line)) {
+                        clientMode = true;
+                        clientModeLine = line.trim();
+                        // 立即中止误用客户端模式的安装器
+                        try { if (child && !child.killed) child.kill(); } catch (e) { /* 忽略 */ }
+                    }
+                }
+            };
+
+            const rejectCore = (message, meta) => {
+                if (settled) return;
+                settled = true;
+                reject(new CoreInstallError(message, {
+                    tail: tail.slice(-MAX),
+                    installLogPath: path.join(cwd, 'logs', 'latest.log'),
+                    ...meta
+                }));
+            };
+
+            try {
+                child = spawn(java, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+            } catch (e) {
+                rejectCore(`启动 java 失败: ${e.message}`, { cause: e });
+                return;
+            }
+
+            if (child.stdout) child.stdout.on('data', pushLine);
+            if (child.stderr) child.stderr.on('data', pushLine);
+            child.on('error', e => rejectCore(
+                `启动 java 失败: ${e.message}（请确认已安装 Java 并可在 PATH 中调用）`,
+                { cause: e }
+            ));
             child.on('close', code => {
-                if (code === 0) resolve();
-                else reject(new Error(`安装器退出码 ${code}，安装未成功完成`));
+                if (clientMode) {
+                    rejectCore('检测到客户端安装模式（客户端核心），服务端安装必须使用服务端模式（--installServer 或对应版本等效参数）', {
+                        clientMode: true,
+                        exitCode: code,
+                        clientModeLine
+                    });
+                    return;
+                }
+                if (code === 0) {
+                    if (!settled) { settled = true; resolve(); }
+                } else {
+                    rejectCore(`安装器退出码 ${code}，安装未成功完成`, { exitCode: code });
+                }
             });
         });
     }
@@ -1355,5 +1458,10 @@ class Installer {
         }
     }
 }
+
+// P0：把安装阶段错误分类挂到类上，供上层与测试判用（避免改坏既有 new Installer() 契约）
+Installer.CoreInstallError = CoreInstallError;
+Installer.looksLikeClientMode = looksLikeClientMode;
+Installer.CLIENT_MODE_PATTERNS = CLIENT_MODE_PATTERNS;
 
 module.exports = Installer;

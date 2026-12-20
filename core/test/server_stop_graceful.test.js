@@ -79,7 +79,9 @@ check('关键关闭节点都调用 note()', () => {
     assert.ok(notes >= 3, `note 调用不足：${notes}`);
 });
 check('exit 回调的已停止确认也推 Web', () => {
-    const m = srvSrc.match(/if \(isManualStop\) \{[\s\S]{0,600}?\n            \} else \{/);
+    // P0 安装阶段闸门插入后，isManualStop 分支闭合后跟的是 `} else if (...) {`
+    // 而非直接 `} else {`；正则兼容两种结构，但停止确认必须在 isManualStop 分支内。
+    const m = srvSrc.match(/if \(isManualStop\) \{[\s\S]{0,600}?\n            \} else(?: if[^\n]*)? \{/);
     assert.ok(m, '未找到手动停止分支');
     assert.ok(/require\('\.\/log_manager'\)\.system\('✅ 服务器已停止'\)/.test(m[0]),
         '停止确认未推 Web');

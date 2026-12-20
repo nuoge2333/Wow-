@@ -132,6 +132,15 @@
 
 > 以下为 `v3.9.2-26.50` 之后累积的改动，尚未发布新版本。
 
+### 修复（P0）
+
+- **Forge 安装阶段误判为服务器崩溃**：安装 Forge 输出 `Patching net/minecraft/client/...` 后退出码 1，旧逻辑把「核心安装失败」误判为「服务器异常退出」，触发 error_scanner → 未匹配已知错误 / 未找到服务端日志 / 建议删模组 / 询问删方案。修复：
+  - `installer.js` 的 `_runInstaller` 从 `stdio:'inherit'` 改为 pipe 捕获输出，失败抛结构化 `CoreInstallError`（`phase=core-install`、安装器最后 40 行 `tail`、日志路径）；
+  - **客户端安装模式防呆**：实时检测 `Patching net/minecraft/client/`、`net.minecraft.client.*`、`client.jar`、`MinecraftClient` 等特征，命中即 kill 安装器并报「误用客户端安装模式，服务端必须用 `--installServer`」；
+  - `server.js` exit 状态机新增 `_suppressCrashDiagnosis` 闸门：整合包安装测试启动阶段跳过 error_scanner 诊断与 `markCrash`，`_diagnoseCrash` 内加双保险；
+  - `error_scanner.js`：`no_log` 文案改为「未找到服务端日志，服务器可能尚未完成安装或未启动」，无日志时只输出单一提示、不再叠加「未匹配到已知错误特征」；新增 `installPhase` 选项，安装阶段过滤所有 `mod remove/toggle` 建议，改提示查看安装器/核心装配日志；
+  - `pack_generator.js`：核心安装异常走 `_reportCoreInstallFailure` 报「核心安装失败」+ 尾部输出 + 日志路径；测试启动失败不再删模组、不再询问删方案，改为「方案已保留，可查看日志后重试；如需删除请手动执行 `scheme delete`」。
+
 ### 新增
 
 - **MCBBS / 裸包整合包识别安装**：针对 MCBBS 上大量「无清单、直接把模组塞进 `mods/`」的整合包，`_parseManifest()` 在三种标准清单均未命中后兜底检测裸包：
@@ -155,7 +164,8 @@
 
 - 新增 `core/test/multimc_pack.test.js`（17 项）：根级/子目录实例、四类加载器 uid 映射、缺版本抛错、格式优先级、CF/MR 回归、类型映射与内容目录接线断言。
 - 新增 `core/test/mcbbs_pack.test.js`（18 项）：根级/子目录/`.minecraft` 裸包、四类加载器推断与优先级、版本五源推断、误判防护、格式优先级、静态接线断言。
-- 全量 `npm test`：125 个文件全绿。
+- 新增 `core/test/install_phase_p0.test.js`（22 项）：客户端模式特征检测（含动态假 java 验证）、CoreInstallError 元数据、无日志单一文案、安装阶段不删模组、server 闸门、删方案询问降级。
+- 全量 `npm test`：126 个文件全绿。
 
 ---
 

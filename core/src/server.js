@@ -352,6 +352,11 @@ class ServerManager {
         // 只有 server stop / server kill / 控制台 stop 三条路径会置为 true；
         // 进程退出时严格按此判定：true=正常停止，false（哪怕 code=0）=异常退出。
         this.intendedShutdown = false;
+        // P0：核心安装/装配阶段的「测试启动」会借用本类启动一个临时服务端。
+        // 这种进程退出码非 0 属于「核心安装失败」，不是运行中崩溃——
+        // 置 true 后 exit 状态机跳过 error_scanner 诊断与 markCrash，避免误报
+        // 「服务器异常退出 / 未匹配已知错误 / 建议删模组 / 询问删方案」。
+        this._suppressCrashDiagnosis = false;
         this._ensureAuthlibJar();
     }
 
@@ -1783,6 +1788,13 @@ class ServerManager {
                 // P0：把停止确认推给 Web 面板日志区——Web 启服场景下，本进程持有 MC，
                 // 这条确认只 console.log 会留在终端，面板看不到「已停止」的后续日志。
                 try { require('./log_manager').system('✅ 服务器已停止'); } catch (e) { /* 降级 */ }
+            } else if (this._suppressCrashDiagnosis === true) {
+                // P0：核心安装/装配阶段的测试启动失败——这是「核心安装失败」，
+                // 不是运行期崩溃。跳过 error_scanner 诊断与 markCrash，
+                // 避免误报「未匹配已知错误 / 未找到日志 / 建议删模组 / 询问删方案」。
+                // 上层 pack_generator 会依据 _testServer 的返回值给出正确提示。
+                console.log('❌ 核心安装失败（测试启动未通过）');
+                logger.info(`核心安装阶段测试启动未通过（退出码 ${code}），跳过崩溃诊断`);
             } else {
                 console.log('❌ 服务器异常退出');
                 logger.erro(`Minecraft 进程异常退出（退出码 ${code}，信号 ${signal || '无'}），疑似崩溃`);
@@ -1836,8 +1848,9 @@ class ServerManager {
     _diagnoseCrash(code) {
         const run = () => {
             try {
-                // 双保险：即便误入本方法，主动停止也绝不调用 error_scanner。
+                // 双保险：即便误入本方法，主动停止 / 核心安装阶段也绝不调用 error_scanner。
                 if (this._isManualStop === true) return;
+                if (this._suppressCrashDiagnosis === true) return;
                 const scanner = require('./error_scanner');
                 const result = scanner.diagnoseOnCrash({
                     exitCode: code,

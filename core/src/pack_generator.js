@@ -160,11 +160,18 @@ class PackGenerator {
         //    早期只有 forge 特判、其余一律 vanilla，会让 Fabric 整合包装出纯原版核心。
         const schemeName = `pack_install_${Date.now()}`;
         const coreType = LOADER_TO_CORE_TYPE[String(manifest.loader || '').toLowerCase()] || 'vanilla';
-        await this.schemeManager.create(schemeName, {
-            version: manifest.minecraft,
-            loader: manifest.loader,
-            type: coreType
-        });
+        try {
+            await this.schemeManager.create(schemeName, {
+                version: manifest.minecraft,
+                loader: manifest.loader,
+                type: coreType
+            });
+        } catch (e) {
+            // P0：核心安装/装配失败（含 Forge 客户端模式误用）必须报「核心安装失败」，
+            // 附安装器最后 N 行与日志路径，绝不进入服务器崩溃诊断 / 删模组 / 删方案询问。
+            this._reportCoreInstallFailure(e, schemeName, existingRl);
+            return;
+        }
 
         // 6. 安装模组
         // 6a. 可远程下载的模组（第三方 manifest 的 files/mods[] 带 url）
@@ -254,35 +261,42 @@ class PackGenerator {
             return;
         }
 
-        // 10. 测试失败，尝试修复
-        console.log('⚠️ 服务器启动失败，正在分析日志...');
-        const incompatibleMods = await this._analyzeLogAndFindIncompatible();
-        if (incompatibleMods.length > 0) {
-            console.log(`发现 ${incompatibleMods.length} 个可能不兼容的模组:`);
-            for (const mod of incompatibleMods) {
-                console.log(`  - ${mod}`);
-                await this.modManager.remove(mod);
-                console.log(`  已删除: ${mod}`);
-            }
-            // 再次测试
-            console.log('🔄 重新测试...');
-            const retryResult = await this._testServer();
-            if (retryResult.success) {
-                console.log('✅ 修复成功！服务器可正常启动');
-                return;
-            }
-        }
+        // 10. 测试启动失败 = 核心安装/装配阶段失败，不是运行中崩溃。
+        //     P0：模组尚未加载，删模组无效；禁止触发崩溃诊断 / 删模组 / 删方案询问。
+        console.log('❌ 核心安装失败：服务端核心装配完成后测试启动未通过。');
+        console.log('   当前处于安装阶段，模组尚未加载，删除模组无效。');
+        console.log('   请查看安装器日志或核心装配日志定位问题: logs/latest.log');
+        console.log(`安装失败。方案已保留，可查看日志后重试；如需删除请手动执行 scheme delete ${schemeName}`);
+    }
 
-        // 11. 仍然失败，提示用户
-        console.log('❌ 整合包安装失败，无法自动修复。');
-        console.log('请检查日志文件: logs/latest.log');
-        console.log('您可以手动删除不兼容的模组后重试。');
-        // 询问是否删除该方案
-        const del = await this._askConfirm('是否删除此方案？ (y/N): ', existingRl);
-        if (del.toLowerCase() === 'y') {
-            await this.schemeManager.delete(schemeName);
-            console.log('方案已删除');
+    /**
+     * P0：统一报告「核心安装失败」。
+     *
+     * 与服务器崩溃诊断严格隔离：只打印核心安装失败结论、安装器最后 N 行输出
+     * 与日志路径，绝不调用 error_scanner / 建议删模组 / 询问删除方案。
+     *
+     * @param {Error} err 安装阶段抛出的异常（可能是 Installer.CoreInstallError）
+     * @param {string} schemeName 安装中的方案名（仅供排查，不自动删除）
+     * @param {object} [existingRl] 复用 readline（此处不再交互询问，保留参数兼容）
+     */
+    _reportCoreInstallFailure(err, schemeName, existingRl) {
+        const isClientMode = !!(err && err.clientMode === true);
+        const tail = (err && Array.isArray(err.tail)) ? err.tail : [];
+        const logPath = (err && err.installLogPath) || path.join(this.serverDir, 'logs', 'latest.log');
+
+        console.log('');
+        if (isClientMode) {
+            console.log('❌ 核心安装失败：检测到误用了客户端安装模式 / 客户端核心。');
+            console.log('   服务端安装必须使用服务端模式（--installServer 或对应版本等效参数），请检查安装参数。');
+        } else {
+            console.log(`❌ 核心安装失败：${err && err.message ? err.message : '未知错误'}`);
         }
+        if (tail.length) {
+            console.log('   —— 安装器最后输出 ——');
+            for (const line of tail.slice(-20)) console.log(`   ${line}`);
+        }
+        console.log(`   安装日志路径: ${logPath}`);
+        console.log(`安装失败。方案已保留，可查看日志后重试；如需删除请手动执行 scheme delete ${schemeName}`);
     }
 
     /**
@@ -817,6 +831,10 @@ class PackGenerator {
     _testServer() {
         return new Promise((resolve) => {
             const server = new ServerManager();
+            // P0：这次启动属于「核心安装/装配阶段的测试启动」，退出码非 0 是
+            // 核心安装失败，不是运行中崩溃。置抑制标记，避免 server.js 的 exit
+            // 状态机触发 error_scanner 误报（未匹配错误 / 建议删模组 / 询问删方案）。
+            server._suppressCrashDiagnosis = true;
             // 启动服务器，等待一段时间检测是否崩溃
             server.start('1G').then(() => {
                 // 等待10秒，检测进程是否存在
