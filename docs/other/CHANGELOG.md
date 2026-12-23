@@ -129,7 +129,7 @@
 
 ---
 
-## [未发版] — mail_mode 邮件工作模式 + 崩溃自动发信与定时日志补完
+## [未发版] — mail_mode 邮件工作模式 + TUI 编辑 wow.yaml 配置项
 
 > 以下为 `v3.9.3-26.51` 之后的改动，尚未发布新版本。
 
@@ -139,11 +139,13 @@
 - **崩溃自动发信链路**：`server.js` 的异常退出状态机新增 `_sendCrashMail()`，仅运行期真正崩溃时按 `mail_mode` 异步发送崩溃报告；主动停止、核心安装测试失败三重闸门全部跳过；报告附带方案版本/核心类型/内存/退出码与日志尾部。
 - **定时日志调度器**：新增 `core/src/mail_scheduler.js`，单例运行、登记 `timer_registry`、定时器 `unref()` 不拖住进程、`inFlight` 防重入；按 `mail.send_logs_interval`（分钟，默认 60）发送 `logs/latest.log` 末尾 200 行。CLI 主入口启动（内部 spawn 跳过），Web 设置页与 `wow set` 修改后立即刷新生效。
 - **流式日志读取**：`mailer.js` 新增 `readTailLines()` 流式读取尾部 N 行并统计总行数，崩溃报告与定时日志均不再整文件读日志。
+- **TUI 编辑 `wow.yaml` 配置项**：Y 页新增第 10 项「编辑 wow.yaml 配置项」，复用 `config_schema` 的分组、字段定义、类型校验与中文别名（与 Web 设置页同源），支持输入分组名浏览或直输完整键名，按类型提供 select 编号/中文别名、boolean y/N、list 逗号分隔、secret 掩码与 `clear` 清空；只调 `config.setConfig` 写目标键，不整份覆盖配置；改 `mail.*` 后立即刷新定时日志调度器。
 
 ### 测试
 
 - 新增 `core/test/mail_mode.test.js`（36 项）：三态归一化与中文别名、旧配置兼容、双闸门、流式读取、调度器启停与幂等、全链路接线断言。
-- 全量 `npm test`：127 个文件全绿。
+- 新增 `core/test/tui_edit_wow_yaml.test.js`（17 项）：Y10 菜单注册与派发、schema 同源复用、各类型输入解析、真实落盘仅改目标键、secret 掩码与密文不回显、mail 调度器刷新、非法输入拒绝。
+- 全量 `npm test`：128 个文件全绿。
 
 ---
 

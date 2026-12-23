@@ -212,7 +212,8 @@ const PAGES = [
             { id: '6', label: '列出已安装 Web 主题', hint: () => '主题包一览' },
             { id: '7', label: '安装 Web 主题', hint: () => 'ZIP 包' },
             { id: '8', label: '切换 Web 主题', hint: () => '换外观' },
-            { id: '9', label: '删除 Web 主题', hint: () => '移除主题包' }
+            { id: '9', label: '删除 Web 主题', hint: () => '移除主题包' },
+            { id: '10', label: '编辑 wow.yaml 配置项', hint: () => '按 schema 逐项改' }
         ]
     }
 ];
@@ -1905,6 +1906,121 @@ action('Y', 7, (env) => themeAction(env, 'install'));
 action('Y', 8, (env) => themeAction(env, 'switch'));
 action('Y', 9, (env) => themeAction(env, 'delete'));
 
+/**
+ * Y10「编辑 wow.yaml 配置项」：按 config_schema 逐项修改，与 Web 设置页同源。
+ *
+ * 为什么不直接开放任意键：
+ *   schema 同时提供类型校验、分组、下拉选项与中文说明，能防止手滑把
+ *   `web.port` 写成字符串、把 `mail.mail_mode` 写成没登记的别名；
+ *   同时只调 config.setConfig 写目标键，绝不像 Y4 那样整份覆盖 wow.yaml。
+ */
+
+/** 只读展示用：secret 不回显明文 */
+function formatSchemaValue(field, value) {
+    if (value === undefined || value === null || value === '') return '(未设置)';
+    if (field.type === 'secret') return '(已隐藏)';
+    if (Array.isArray(value)) return value.length ? value.join(', ') : '(空)';
+    if (typeof value === 'boolean') return value ? 'true' : 'false';
+    return String(value);
+}
+
+/** 把终端输入规整成 schema.coerce 可接受的值 */
+function parseSchemaInput(field, raw) {
+    const schema = require('./config_schema');
+    const text = String(raw == null ? '' : raw).trim();
+    if (text.toLowerCase() === 'clear') {
+        if (field.type === 'list') return { ok: true, value: [] };
+        if (field.type === 'string' || field.type === 'secret') return { ok: true, value: null };
+    }
+    if (field.type === 'boolean') {
+        if (/^(y|yes|true|1|on|开|启用)$/i.test(text)) return { ok: true, value: true };
+        if (/^(n|no|false|0|off|关|关闭)$/i.test(text)) return { ok: true, value: false };
+        return { ok: false, reason: '应为 y / N' };
+    }
+    let normalized = text;
+    if (field.type === 'select') {
+        const opts = field.options || [];
+        if (/^\d+$/.test(text)) {
+            const idx = parseInt(text, 10) - 1;
+            if (idx >= 0 && idx < opts.length) normalized = opts[idx].value;
+        } else {
+            const hit = opts.find(o => o.value === text || o.label === text);
+            if (hit) normalized = hit.value;
+        }
+    }
+    if (field.type === 'list') {
+        normalized = text.split(/[,，]/).map(s => s.trim()).filter(Boolean);
+    }
+    return schema.coerce(field, normalized);
+}
+
+async function editWowYamlConfig(env) {
+    printHeader('编辑 wow.yaml 配置项');
+    const config = env.options && env.options.config ? env.options.config : require('./config');
+    let schema;
+    try { schema = require('./config_schema'); }
+    catch (e) { console.log('配置 schema 模块未加载'); return false; }
+    if (!config) { console.log('配置模块未加载'); return false; }
+
+    const groups = [];
+    for (const f of schema.SCHEMA) {
+        if (!groups.includes(f.group)) groups.push(f.group);
+    }
+    console.log(`\n  分组: ${groups.join(' / ')}`);
+    console.log('  输入分组名浏览字段，或直接输入完整键名；回车取消。');
+
+    const first = (await ioAsk(env.io, env.rl, '\n输入键名或分组: ')).trim();
+    if (!first) { console.log('已取消。'); return false; }
+
+    let key = first;
+    if (!schema.getField(first)) {
+        const group = groups.find(g => g === first || g.startsWith(first));
+        if (!group) { console.log(`⚠ 未知配置项或分组「${first}」`); return false; }
+        const fields = schema.listFields().filter(f => f.group === group);
+        console.log(`\n  ── ${group} ──`);
+        for (const f of fields) {
+            console.log(`   ${f.key.padEnd(28)} [${f.type}]  ${formatSchemaValue(f, config.getConfig(f.key))}`);
+        }
+        key = (await ioAsk(env.io, env.rl, '输入要修改的键名 (回车返回): ')).trim();
+        if (!key) { console.log('已取消。'); return false; }
+    }
+
+    const field = schema.getField(key);
+    if (!field) { console.log(`⚠ 未知配置项「${key}」，请按分组列出的键名输入`); return false; }
+
+    const current = config.getConfig(key);
+    console.log(`\n  ${field.label} (${key})`);
+    if (field.desc) console.log(`  ${field.desc}`);
+    console.log(`  当前值: ${formatSchemaValue(field, current)}`);
+    if (field.type === 'select') {
+        const opts = field.options.map((o, i) => `${i + 1}) ${o.label} (${o.value})`).join(' / ');
+        console.log(`  可选: ${opts}`);
+    }
+
+    const raw = (await ioAsk(env.io, env.rl, '新值 (回车保持，输入 clear 清空): ')).trim();
+    if (!raw) { console.log('未改动。'); return false; }
+
+    const parsed = parseSchemaInput(field, raw);
+    if (!parsed.ok) { console.log(`⚠ ${parsed.reason}（${key}）`); return false; }
+
+    try {
+        config.setConfig(key, parsed.value);
+    } catch (e) {
+        console.log(`❌ 写入失败: ${e.message}`);
+        return false;
+    }
+    console.log(`✅ 已更新: ${key} = ${formatSchemaValue(field, parsed.value)}（写入 core/wow.yaml）`);
+    if (key.startsWith('mail.')) {
+        try {
+            const ms = require('./mail_scheduler');
+            if (ms) ms.refresh();
+        } catch (e) { /* 忽略 */ }
+    }
+    return false;
+}
+
+action('Y', 10, (env) => editWowYamlConfig(env));
+
 
 /**
  * R 页 122：本机网络信息（纯读，不联网）。
@@ -2317,5 +2433,7 @@ module.exports = {
     printHeader,
     setWebBanner,
     webBannerLines,
-    javaSettingsFlow
+    javaSettingsFlow,
+    formatSchemaValue,
+    parseSchemaInput
 };
