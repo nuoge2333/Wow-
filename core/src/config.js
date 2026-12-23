@@ -113,6 +113,11 @@ const DEFAULT_CONFIG = {
         // V3.5.8：Web 面板登录邮箱白名单。只有名单内的邮箱才能获取验证码并登录面板。
         // 空数组 = 不限制（向后兼容，保持 V3.5.7 行为）。支持 "*" 通配所有邮箱。
         whitelist: [],
+        // 邮件工作模式：off=关闭 / crash=仅崩溃发送 / periodic=定时日志（含崩溃报告）。
+        // 只控制运维外发邮件（崩溃报告、定时日志摘要），不影响 Web 登录验证码邮件。
+        // 默认 off，避免未配置 SMTP 时崩溃后刷警告；需要通知时在 Web 设置页或 wow.yaml 切换。
+        mail_mode: 'off',
+        // 以下两项为旧键：mail_mode 显式配置后由它接管；仅当 mail_mode 为 null 时用于兼容推断。
         send_on_crash: true,
         send_logs_interval: 0
     },

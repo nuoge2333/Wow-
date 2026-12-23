@@ -210,6 +210,8 @@ program
             process.exitCode = 1;
             return;
         }
+        // 邮件工作模式 / 间隔变更后立即刷新定时日志调度器
+        try { const ms = load('./mail_scheduler'); if (ms) ms.refresh(); } catch (e) { /* 忽略 */ }
         console.log(`✅ 设置已更新: ${key} = ${value}`);
     })._hidden = true;
 
@@ -3251,6 +3253,15 @@ async function autoStartWebIfEnabled() {
 
     // 每次启动 CLI（无参数菜单 / 任意子命令 / L REPL）都先轮换 Web 登录密钥
     rotateWebAuthTokenOnStart();
+
+    // 定时日志邮件调度器：仅用户主动启动的常驻 CLI 进程拉起，
+    // Web / 任务内部派生的单命令子进程跳过，避免重复定时器与进程退出被拖住。
+    if (process.env.WOW_INTERNAL_SPAWN !== '1') {
+        try {
+            const mailScheduler = load('./mail_scheduler');
+            if (mailScheduler) mailScheduler.start();
+        } catch (e) { /* 邮件调度失败绝不能阻断 CLI 启动 */ }
+    }
 
     // V3.9.x：系统启动时对所有方案做一次旧存档自动迁移（幂等、防丢档）。
     // 只搬「根目录有 world/ 且 level-name 指向 world」的方案；失败静默降级，不影响启动。

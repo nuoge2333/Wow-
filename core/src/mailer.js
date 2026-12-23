@@ -10,8 +10,48 @@ const path = require('path');
 const fs = require('fs-extra');
 const config = require('./config');
 const utils = require('./utils');
+const mailMode = require('./mail_mode');
 // V3.5.0：事件日志
 const { logger } = require('./log');
+
+/**
+ * 流式读取日志尾部 N 行（遵守「日志禁止整文件读」铁律）：内存恒定，仅保留最后 maxLines 行。
+ * @returns {Promise<{lines:string[], total:number, text:string}>}
+ */
+function readTailLines(logFile, maxLines = 200) {
+    return new Promise((resolve) => {
+        if (!logFile || !fs.existsSync(logFile)) {
+            return resolve({ lines: [], total: 0, text: '' });
+        }
+        const tail = [];
+        let total = 0;
+        let carry = '';
+        let stream;
+        try {
+            stream = fs.createReadStream(logFile, { encoding: 'utf8', highWaterMark: 64 * 1024 });
+        } catch (e) {
+            return resolve({ lines: [], total: 0, text: '' });
+        }
+        stream.on('data', (chunk) => {
+            const parts = (carry + chunk).split('\n');
+            carry = parts.pop();
+            for (const line of parts) {
+                total++;
+                tail.push(line);
+                if (tail.length > maxLines) tail.shift();
+            }
+        });
+        stream.on('end', () => {
+            if (carry !== '') {
+                total++;
+                tail.push(carry);
+                if (tail.length > maxLines) tail.shift();
+            }
+            resolve({ lines: tail, total, text: tail.join('\n') });
+        });
+        stream.on('error', () => resolve({ lines: [], total: 0, text: '' }));
+    });
+}
 
 class Mailer {
     constructor() {
@@ -23,10 +63,17 @@ class Mailer {
         this.smtpConfig = resolved;
         this.adminEmail = config.getConfig('mail.admin_email', null);
         this.sendOnCrash = config.getConfig('mail.send_on_crash', true);
-        this.sendLogsInterval = config.getConfig('mail.send_logs_interval', 0); // 小时
+        this.sendLogsInterval = config.getConfig('mail.send_logs_interval', 0); // 分钟
+        // 运维邮件工作模式：off / crash / periodic（不影响登录验证码）
+        this.mailMode = mailMode.resolveMailMode(config);
         this.whitelist = Mailer.loadWhitelist();
         this.transporter = null;
         this._initTransporter();
+    }
+
+    /** 当前生效的邮件工作模式（规范值） */
+    getMailMode() {
+        return mailMode.resolveMailMode(config);
     }
 
     /**
@@ -205,10 +252,17 @@ class Mailer {
     /**
      * 发送崩溃报告
      */
-    async sendCrashReport(crashInfo, logContent) {
-        if (!this.sendOnCrash || !this.adminEmail) {
-            logger.warn('崩溃报告未发送：邮件未配置或未启用崩溃报告');
+    async sendCrashReport(crashInfo = {}, logContent = null) {
+        const mode = this.getMailMode();
+        if (!mailMode.shouldSendCrashMail(mode) || !this.adminEmail) {
+            logger.warn(`崩溃报告未发送：mail_mode=${mode}（需为 crash / periodic）或管理员邮箱未配置`);
             return { success: false, error: '邮件未配置或未启用崩溃报告' };
+        }
+        // 未显式传入日志内容时，流式读取服务端日志尾部（不整文件读）
+        if (logContent == null) {
+            const logFile = crashInfo.logFile || path.join(utils.getServerDir(), 'logs', 'latest.log');
+            const t = await readTailLines(logFile, 200);
+            logContent = t.text || '无日志';
         }
         logger.impt(`准备发送崩溃报告: ${crashInfo.type || '未知'} | ${crashInfo.time || crashInfo.timestamp || '未知时间'}`);
         // 兼容 CLI 传参格式：timestamp -> time, message -> error
@@ -240,26 +294,23 @@ class Mailer {
      * 发送定时日志摘要
      */
     async sendLogSummary() {
-        const interval = this.sendLogsInterval;
-        if (!interval || interval <= 0 || !this.adminEmail) return;
+        const mode = this.getMailMode();
+        if (!mailMode.shouldSendPeriodicMail(mode) || !this.adminEmail) return;
 
-        // 读取最近日志
+        // 流式读取最近 200 行（不整文件读）
         const serverDir = utils.getServerDir();
         const logFile = path.join(serverDir, 'logs', 'latest.log');
-        if (!fs.existsSync(logFile)) return;
-
-        const content = fs.readFileSync(logFile, 'utf8');
-        const lines = content.split('\n');
-        const last = lines.slice(-200).join('\n');
+        const { lines, total, text } = await readTailLines(logFile, 200);
+        if (total === 0) return;
 
         const subject = `[wow 日志摘要] ${new Date().toLocaleString()}`;
         const html = `
             <h1>📋 服务器日志摘要</h1>
             <p><strong>时间:</strong> ${new Date().toLocaleString()}</p>
-            <p><strong>总行数:</strong> ${lines.length}</p>
+            <p><strong>总行数:</strong> ${total}</p>
             <hr>
             <h2>最新 200 行</h2>
-            <pre style="background:#f4f4f4;padding:10px;border-radius:5px;overflow:auto;max-height:500px;">${last}</pre>
+            <pre style="background:#f4f4f4;padding:10px;border-radius:5px;overflow:auto;max-height:500px;">${text}</pre>
             <hr>
             <small>wow Minecraft 服务器管理工具</small>
         `;
@@ -273,5 +324,7 @@ class Mailer {
         return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
     }
 }
+
+Mailer.readTailLines = readTailLines;
 
 module.exports = Mailer;

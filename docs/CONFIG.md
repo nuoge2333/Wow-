@@ -307,10 +307,24 @@ WOW_CLOUDFLARED_MIRROR=https://my-mirror.example wow web tunnel
 | `smtp.user` | string | `null` | SMTP 用户名（邮箱地址） |
 | `smtp.pass` | string | `null` | SMTP 密码或应用专用密码 |
 | `smtp.from` | string | `null` | 发件人邮箱地址 |
-| `admin_email` | string | `null` | 管理员邮箱（接收崩溃报告） |
+| `admin_email` | string | `null` | 管理员邮箱（接收崩溃报告、定时日志摘要；也是设置离线密码时的归属邮箱） |
+| `mail_mode` | select | `'off'` | **邮件工作模式**：`off` = 关闭；`crash` = 仅崩溃发送；`periodic` = 定时日志（按间隔发日志摘要，且崩溃时同样发报告）。也接受中文「关闭 / 仅崩溃发送 / 定时日志」。只控制运维外发邮件，**不影响 Web 登录验证码** |
 | `whitelist` | array | `[]` | **Web 面板登录邮箱白名单**（V3.5.8）。仅名单内邮箱可获取验证码并登录；空数组 = 不限制；含 `"*"` = 放开所有 |
-| `send_on_crash` | boolean | `true` | 是否在服务器崩溃时发送邮件通知 |
-| `send_logs_interval` | integer | `0` | 定时发送日志摘要（小时），`0` 禁用 |
+| `send_on_crash` | boolean | `true` | 旧键：仅当 `mail_mode` 为 `null` 时用于兼容推断；已选工作模式后以 `mail_mode` 为准 |
+| `send_logs_interval` | integer | `0` | 「定时日志」模式的发送间隔（**分钟**），`0` 或留空时默认 60 分钟 |
+
+> 📧 **`mail_mode` 三种状态**
+>
+> | 值（中文别名） | 崩溃报告 | 定时日志摘要 |
+> |---|---|---|
+> | `off`（关闭） | ❌ | ❌ |
+> | `crash`（仅崩溃发送） | ✅ 运行期崩溃时 | ❌ |
+> | `periodic`（定时日志） | ✅ 运行期崩溃时 | ✅ 按 `send_logs_interval` 间隔 |
+>
+> - 崩溃报告仅在**服务器运行期真正异常退出**时触发；主动 `server stop`、核心安装阶段失败均不发。
+> - 定时日志由常驻 CLI 进程的调度器按间隔发送，日志取 `logs/latest.log` 末尾 200 行（流式读取，不整文件读）。
+> - 两种邮件都需要先配置 `mail.smtp.*` 与 `mail.admin_email`；未配置时不会发送，只在事件日志记录提醒。
+> - 在 Web 设置页修改 `mail_mode` 或 `send_logs_interval` 后**立即生效**，无需重启；也可执行 `wow set mail.mail_mode crash`。
 
 **示例：**
 ```yaml
@@ -322,11 +336,11 @@ mail:
     pass: abcd efgh ijkl mnop
     from: myemail@gmail.com
   admin_email: admin@example.com
+  mail_mode: crash            # off / crash / periodic
   whitelist:
     - admin@example.com
     - friend@example.com
-  send_on_crash: true
-  send_logs_interval: 24
+  send_logs_interval: 60      # periodic 模式下的分钟间隔
 ```
 
 > 🔐 **`whitelist` 用法**（V3.5.8 新增）
@@ -566,6 +580,7 @@ mail:
     pass: null
     from: null
   admin_email: null
+  mail_mode: off
   whitelist: []
   send_on_crash: true
   send_logs_interval: 0
@@ -614,7 +629,8 @@ jre:
 | `web.theme` | 执行 `wow theme switch` 后立即生效 |
 | `web.tunnel_mirror` | 下次执行 `wow web tunnel` / `wow web start --tunnel` 时生效（cloudflared 已在本地则完全不生效） |
 | `download.mirror` | 下次下载时生效 |
-| `mail.*` | 下次发送邮件时生效 |
+| `mail.mail_mode` / `mail.send_logs_interval` | Web 设置页或 `wow set` 修改后立即生效（定时调度器自动刷新） |
+| `mail.*`（其余） | 下次发送邮件时生效 |
 | `ai.*` | 下次执行 `logs analyze` 时生效 |
 | `auth.*` | 下次启动服务器时生效 |
 | `auto_scheme` | 下次执行 `scheme switch` 时生效 |

@@ -252,7 +252,16 @@ const SCHEMA = [
     },
     {
         key: 'mail.admin_email', type: 'string', group: '邮件', label: '管理员邮箱',
-        desc: '接收崩溃通知、日志报告的收件地址。'
+        desc: '接收崩溃报告、定时日志摘要的收件地址；也是设置离线密码时的归属邮箱。'
+    },
+    {
+        key: 'mail.mail_mode', type: 'select', group: '邮件', label: '邮件工作模式',
+        desc: '控制运维邮件：关闭=不发崩溃报告和定时日志；仅崩溃发送=服务器运行期崩溃时发报告；定时日志=按下方间隔发日志摘要，且崩溃时同样发报告。只影响运维通知，不影响 Web 登录验证码邮件。需先配好 SMTP 与管理员邮箱。',
+        options: [
+            { value: 'off', label: '关闭' },
+            { value: 'crash', label: '仅崩溃发送' },
+            { value: 'periodic', label: '定时日志' }
+        ]
     },
     {
         key: 'mail.whitelist', type: 'list', group: '邮件', label: '登录邮箱白名单',
@@ -260,12 +269,13 @@ const SCHEMA = [
         advanced: true, danger: true
     },
     {
-        key: 'mail.send_on_crash', type: 'boolean', group: '邮件', label: '崩溃时发邮件',
-        desc: '服务器异常退出时把日志摘要发给管理员邮箱。需要先配好 SMTP。'
+        key: 'mail.send_on_crash', type: 'boolean', group: '邮件', label: '崩溃时发邮件（旧键）',
+        desc: '兼容旧配置：仅当邮件工作模式为空（null）时用于推断；已选工作模式后以工作模式为准。',
+        advanced: true
     },
     {
-        key: 'mail.send_logs_interval', type: 'number', group: '邮件', label: '定期发日志（分钟）',
-        desc: '0 = 不发送。大于 0 时按该间隔把日志发到管理员邮箱。', advanced: true
+        key: 'mail.send_logs_interval', type: 'number', group: '邮件', label: '定时日志间隔（分钟）',
+        desc: '「定时日志」模式下的发送间隔，单位分钟；0 或留空时默认 60 分钟。', advanced: true
     },
 
     // ==================== AI ====================
@@ -389,7 +399,12 @@ function coerce(field, raw) {
     }
 
     if (type === 'select') {
-        const v = String(raw == null ? '' : raw).trim();
+        let v = String(raw == null ? '' : raw).trim();
+        // mail.mail_mode 允许中文别名（定时日志 / 仅崩溃发送 / 关闭），统一落库为规范值
+        if (field.key === 'mail.mail_mode') {
+            const normalized = require('./mail_mode').normalizeMailMode(v);
+            if (normalized) v = normalized;
+        }
         const values = (field.options || []).map(o => o.value);
         if (!values.includes(v)) return { ok: false, reason: `只能是 ${values.join(' / ')}` };
         return { ok: true, value: v };

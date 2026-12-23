@@ -129,6 +129,24 @@
 
 ---
 
+## [未发版] — mail_mode 邮件工作模式 + 崩溃自动发信与定时日志补完
+
+> 以下为 `v3.9.3-26.51` 之后的改动，尚未发布新版本。
+
+### 新增
+
+- **`mail.mail_mode` 三态配置**：新增 `off`（关闭）、`crash`（仅崩溃发送）、`periodic`（定时日志）三种模式，支持中文别名与 Web 下拉选择；默认 `off` 安全基线。只控制运维外发邮件，不影响 Web 登录验证码邮件。旧配置 `send_on_crash` / `send_logs_interval` 在 `mail_mode` 为 `null` 时仍可兼容推断。
+- **崩溃自动发信链路**：`server.js` 的异常退出状态机新增 `_sendCrashMail()`，仅运行期真正崩溃时按 `mail_mode` 异步发送崩溃报告；主动停止、核心安装测试失败三重闸门全部跳过；报告附带方案版本/核心类型/内存/退出码与日志尾部。
+- **定时日志调度器**：新增 `core/src/mail_scheduler.js`，单例运行、登记 `timer_registry`、定时器 `unref()` 不拖住进程、`inFlight` 防重入；按 `mail.send_logs_interval`（分钟，默认 60）发送 `logs/latest.log` 末尾 200 行。CLI 主入口启动（内部 spawn 跳过），Web 设置页与 `wow set` 修改后立即刷新生效。
+- **流式日志读取**：`mailer.js` 新增 `readTailLines()` 流式读取尾部 N 行并统计总行数，崩溃报告与定时日志均不再整文件读日志。
+
+### 测试
+
+- 新增 `core/test/mail_mode.test.js`（36 项）：三态归一化与中文别名、旧配置兼容、双闸门、流式读取、调度器启停与幂等、全链路接线断言。
+- 全量 `npm test`：127 个文件全绿。
+
+---
+
 ## [3.9.3-26.51] — 2026-12-20：MultiMC / Prism + MCBBS 裸包整合包解析安装 + 安装阶段 P0 修复
 
 > 本版汇总 `v3.9.2-26.50` 之后一个发版周期内累积的全部改动：3 个提交，

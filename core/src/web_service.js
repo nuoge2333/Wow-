@@ -2095,6 +2095,7 @@ function startWeb(options = {}) {
             if (keys.length) {
                 logger.impt(`Web 修改配置: ${keys.join(', ')}`);
                 webCliEcho(`config set ${keys.join(' ')}`);
+                try { require('./mail_scheduler').refresh(); } catch (e) { /* 忽略 */ }
             }
             res.json({ success: true, applied, keys, skipped: check.skipped });
         } catch (e) {
@@ -2229,7 +2230,10 @@ function startWeb(options = {}) {
                 // P0 中央集权：整份配置同样经统一批量写入口
                 const applied = config.applyConfigBatch(check.values);
                 const keys = Object.keys(check.values);
-                if (keys.length) logger.impt(`Web 保存配置: ${keys.join(', ')}`);
+                if (keys.length) {
+                    logger.impt(`Web 保存配置: ${keys.join(', ')}`);
+                    try { require('./mail_scheduler').refresh(); } catch (e) { /* 忽略 */ }
+                }
                 return res.json({ success: true, applied, keys, skipped: check.skipped });
             } catch (e) {
                 return res.status(500).json({ error: e.message });
@@ -2243,6 +2247,7 @@ function startWeb(options = {}) {
             const code = e.code === 'EACCES' ? 403 : 500;
             return res.status(code).json({ success: false, error: e.message });
         }
+        try { require('./mail_scheduler').refresh(); } catch (e) { /* 忽略 */ }
         res.json({ success: true, key, value });
     });
 

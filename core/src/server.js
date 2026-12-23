@@ -1801,6 +1801,8 @@ class ServerManager {
                 logger.markCrash();
                 // 强制本地初级诊断（纯本地正则 + 模组扫描，不联网）。
                 this._diagnoseCrash(code);
+                // 按 mail.mail_mode 发送崩溃报告邮件（异步、不阻塞退出流程）
+                this._sendCrashMail(code, signal);
                 // P0：异常退出同样推一条给 Web 面板日志区。
                 try { require('./log_manager').system('❌ 服务器异常退出'); } catch (e) { /* 降级 */ }
             }
@@ -1871,6 +1873,62 @@ class ServerManager {
         };
         // 放到下一个 tick，避免与 exit 回调内的清理竞争
         setTimeout(run, 0);
+    }
+
+    /**
+     * 运行期崩溃时按 mail.mail_mode 发送崩溃报告邮件（异步、不阻塞退出流程）。
+     *
+     * 闸门（三重）：
+     *   1. 主动停止 / 核心安装阶段测试启动一律不发（与 _diagnoseCrash 同口径）；
+     *   2. mail_mode 必须为 crash 或 periodic；
+     *   3. SMTP 与 mail.admin_email 均已配置。
+     * 日志内容由 mailer.sendCrashReport 流式读取尾部，不整文件读。
+     */
+    _sendCrashMail(code, signal) {
+        if (this._isManualStop === true || this._suppressCrashDiagnosis === true) return;
+        try {
+            const mailMode = require('./mail_mode');
+            const mode = mailMode.resolveMailMode(config);
+            if (!mailMode.shouldSendCrashMail(mode)) return;
+
+            const Mailer = require('./mailer');
+            const mailer = new Mailer();
+            if (!mailer.isConfigured() || !mailer.adminEmail) {
+                logger.warn(`崩溃报告邮件未发送：SMTP 或管理员邮箱未配置（mail_mode=${mode}）`);
+                return;
+            }
+
+            const os = require('os');
+            const crashInfo = {
+                time: new Date().toISOString(),
+                version: '未知',
+                type: '未知',
+                memory: `${Math.round((os.totalmem() / 1024 / 1024 / 1024) * 10) / 10} GB`,
+                error: `Minecraft 进程异常退出（退出码 ${code}，信号 ${signal || '无'}），目录 ${this.serverDir}`,
+                logFile: this.logFile
+            };
+            // 尽量补上方案版本与核心类型，读不到不影响发信
+            try {
+                const yaml = require('js-yaml');
+                const schemeFile = path.join(this.serverDir, 'scheme.yaml');
+                if (fs.existsSync(schemeFile)) {
+                    const s = yaml.load(fs.readFileSync(schemeFile, 'utf8')) || {};
+                    crashInfo.version = s.version || crashInfo.version;
+                    crashInfo.type = s.type || s.loader || crashInfo.type;
+                }
+            } catch (e) { /* 忽略 */ }
+
+            setImmediate(() => {
+                mailer.sendCrashReport(crashInfo).then((r) => {
+                    if (r && r.success) logger.impt('崩溃报告已发送至管理员邮箱');
+                    else logger.warn(`崩溃报告发送失败：${(r && r.error) || '未知原因'}`);
+                }).catch((e) => {
+                    logger.warn(`崩溃报告发送异常（已忽略）: ${e.message}`);
+                });
+            });
+        } catch (e) {
+            try { logger.warn(`崩溃报告邮件跳过（已忽略）: ${e.message}`); } catch (_) { /* 降级 */ }
+        }
     }
 
     /**
