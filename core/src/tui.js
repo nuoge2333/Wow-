@@ -796,13 +796,15 @@ function createKeyboard(handlers = {}) {
 /**
  * 用「临时行读取器」问一行。
  *
- * 两个反直觉的点（都是实测踩出来的）：
+ * 两个关键点（都是真 TTY 实测踩出来的）：
  *
- * 1. **`terminal: false`**：TUI 的 rl 处于 raw 模式时，终端（内核 tty 层）
- *    已经把按键回显在屏幕上了；再让新 readline 也做一遍行编辑回显，用户
- *    就会看到 `11` / `33` 这种双字符。置 `terminal: false` 后 readline
- *    不自己回显、也不做光标移动，只负责把整行读出来——回显交给终端的
- *    行模式，正好一次。
+ * 1. **真 TTY 下必须 `terminal: true`**：Linux 内核行编辑不消费 ANSI 方向键，
+ *    若用 `terminal: false`，readline 只把 `\x1B[D` / `\x1B[C` 当普通字符
+ *    写进行缓冲，表现为「左右键出现转义符、光标无法移动」（实测
+ *    `abc` + 左键 + `X` 得到 `abc\x1b[DX`）。改为 `terminal: true` 后由
+ *    Node readline 解码方向键并移动光标；只要**先退出 TUI 的 raw 模式再
+ *    创建**这个 readline，就由它独占回显，不会出现 `11` / `33` 双字符。
+ *    非 TTY（管道/兼容模式）保持 `terminal: false`，由调用方喂行。
  *
  * 2. **不能用 `rl.question()` 复用 TUI 的 rl**：raw 模式下 question 收不到
  *    输入，而且触发键会残留在内部缓冲里被重复插入（按 2 进菜单，问题里
@@ -815,20 +817,24 @@ function askLine(prompt = '', handlers = {}) {
     return new Promise(resolve => {
         const stdin = process.stdin;
         const stdout = process.stdout;
+        const tty = Boolean(stdin.isTTY && typeof stdin.setRawMode === 'function');
 
         // 走到这里时，调用方（TUI 键盘）已经把它的 readline 关掉了
         // （`kb.suspend()` → `activate` 里的 lease.release()），所以 stdin
         // 此刻没有消费者。仍然走单例而不是自己 createInterface：
         // 万一有别的路径（例如服务器启动）也在抢 stdin，单例会排队/接管，
         // 而不是让两方各读一半。
+        //
+        // **顺序关键**：必须先退出 TUI 的 raw 模式，再建 terminal:true 的
+        // readline（Node 会自己 setRawMode(true) 接管行编辑）；反过来的话
+        // 创建后再 setRawMode(false) 会把 readline 的 raw 关掉，又退回内核
+        // 行模式，方向键重新变 ^[[D。
+        try { if (stdin.isRaw && stdin.setRawMode) stdin.setRawMode(false); } catch (e) { /* 忽略 */ }
         const lease = stdinSession.acquireSync('tui.askLine', {
-            terminal: false,
+            terminal: tty,
             historySize: 0
         });
         const rl = lease.rl;
-
-        // 防御：如果 stdin 还在 raw 模式，先退出来，否则读不到整行
-        try { if (stdin.isRaw && stdin.setRawMode) stdin.setRawMode(false); } catch (e) { /* 忽略 */ }
 
         // **必须显式 resume**。
         //
@@ -848,9 +854,11 @@ function askLine(prompt = '', handlers = {}) {
             if (settled) return;
             settled = true;
             try { stdin.removeListener('end', onEnd); } catch (e) { /* 忽略 */ }
-            // 回显交给终端行模式（terminal:false 下 readline 不自己回显），
-            // 用户按的那一下回车没有换行，这里补一个，后续输出才不接到提示符后面。
-            try { stdout.write('\n'); } catch (e) { /* 忽略 */ }
+            // 非 TTY 下 terminal:false 的 readline 不自己回显，补一个换行，
+            // 后续输出才不接到提示符后面；真 TTY 下 readline 已随回车换行。
+            if (!tty) {
+                try { stdout.write('\n'); } catch (e) { /* 忽略 */ }
+            }
             // 归还 stdin：单例会 close 掉这个临时 readline 并放行排队者
             lease.release().catch(() => {});
             resolve(String(v == null ? '' : v));

@@ -129,7 +129,7 @@
 
 ---
 
-## [未发版] — mail_mode 邮件工作模式 + TUI 编辑 wow.yaml 配置项
+## [未发版] — mail_mode 邮件工作模式 + TUI 编辑 wow.yaml 配置项 + CLI 左右键修复
 
 > 以下为 `v3.9.3-26.51` 之后的改动，尚未发布新版本。
 
@@ -141,11 +141,16 @@
 - **流式日志读取**：`mailer.js` 新增 `readTailLines()` 流式读取尾部 N 行并统计总行数，崩溃报告与定时日志均不再整文件读日志。
 - **TUI 编辑 `wow.yaml` 配置项**：Y 页新增第 10 项「编辑 wow.yaml 配置项」，复用 `config_schema` 的分组、字段定义、类型校验与中文别名（与 Web 设置页同源），支持输入分组名浏览或直输完整键名，按类型提供 select 编号/中文别名、boolean y/N、list 逗号分隔、secret 掩码与 `clear` 清空；只调 `config.setConfig` 写目标键，不整份覆盖配置；改 `mail.*` 后立即刷新定时日志调度器。
 
+### 修复（P0）
+
+- **CLI 左右键无法移动光标 / Linux 出现转义符**：Linux 内核行编辑不消费 ANSI 方向键，原先 `tui.askLine()` 用 `terminal: false` 的 readline 会把 `\x1B[D` / `\x1B[C` 当普通字符写进行缓冲（表现为「左右键出 `[D`、`^[[D`，光标不动」）。现改为真 TTY 下 `terminal: true` 并**先退出 TUI 的 raw 模式再创建** readline，由 Node readline 解码方向键且独占回显（无 `11`/`33` 双回显）；非 TTY 保持 `terminal: false`。另外在 `stdin_session.makeRl()` 对真 TTY + `TERM=dumb` 规范化为 `xterm`，恢复 Node 按键解码器对方向键的识别（Linux `su`/容器/最小化终端常见坑）。
+
 ### 测试
 
 - 新增 `core/test/mail_mode.test.js`（36 项）：三态归一化与中文别名、旧配置兼容、双闸门、流式读取、调度器启停与幂等、全链路接线断言。
 - 新增 `core/test/tui_edit_wow_yaml.test.js`（17 项）：Y10 菜单注册与派发、schema 同源复用、各类型输入解析、真实落盘仅改目标键、secret 掩码与密文不回显、mail 调度器刷新、非法输入拒绝。
-- 全量 `npm test`：128 个文件全绿。
+- 新增 `core/test/cli_arrow_keys.test.js`（6 项）：静态接线断言 + 真 TTY（pty）端到端覆盖 REPL、`TERM=dumb` REPL 与 TUI 二级菜单问答，验证 `abc` + 左键 + `X` 得到 `abXc`、无转义符污染、无双回显。
+- 全量 `npm test`：129 个文件全绿。
 
 ---
 

@@ -268,10 +268,14 @@ check('resume 也排空，避免一回到 TUI 就触发下一个功能', () => {
     assert.ok(m && /readableLength/.test(m[0]), 'resume 未排空 stdin');
 });
 
-check('askLine 用 terminal:false（否则双回显 11/33）', () => {
+check('askLine 真 TTY 用 terminal:true（左右键不吐转义符），非 TTY 保持 false', () => {
     const m = tuiSrc.match(/function askLine[\s\S]*?\n\}/);
     assert.ok(m, '未找到 askLine');
-    assert.ok(/terminal: false/.test(m[0]), 'askLine 未关掉 readline 自身回显');
+    assert.ok(/const tty = Boolean\(stdin\.isTTY/.test(m[0]), 'askLine 未区分真 TTY');
+    assert.ok(/terminal: tty/.test(m[0]), 'askLine 未按 TTY 决定 terminal 选项');
+    const exitRaw = m[0].indexOf('stdin.setRawMode(false)');
+    const acquire = m[0].indexOf("acquireSync('tui.askLine'");
+    assert.ok(exitRaw > 0 && acquire > exitRaw, '必须先退出 raw 再建 terminal:true 的 readline');
 });
 
 check('askLine 不再挂 close→finish（会误判为空输入）', () => {

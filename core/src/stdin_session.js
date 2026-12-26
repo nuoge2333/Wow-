@@ -193,7 +193,22 @@ const yieldLoop = () => new Promise(r => setImmediate(r));
  * @param {string}  [options.__owner] 内部用：持有者名字，便于报错定位
  * @returns {import('readline').Interface}
  */
+/**
+ * Linux 真 TTY 下若 TERM=dumb，Node 的 readline 按键解码器不识别 ANSI 方向键
+ * （\x1B[D / \x1B[C 及 SS3 形式），左右键被吞掉、光标无法移动。
+ * 创建 readline 前把 TERM 规范化为 xterm，仅影响本进程内 Node 的按键解码，
+ * 不改变用户 shell 或外部终端设置。
+ */
+function normalizeTerminalForReadline() {
+    try {
+        if (process.stdin.isTTY && process.env.TERM === 'dumb') {
+            process.env.TERM = 'xterm';
+        }
+    } catch (e) { /* 非 TTY / 环境受限 */ }
+}
+
 function makeRl(options = {}) {
+    normalizeTerminalForReadline();
     if (liveRl) {
         throw new Error(
             `[stdin_session] 不变式被破坏：创建「${options.__owner || '?'}」时，` +
