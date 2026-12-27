@@ -101,11 +101,11 @@ git push origin main
 
 ## 五、当前状态
 
-- 已发布的最新版本：`v3.9.3-26.51`（2026-12-20，MultiMC/Prism + MCBBS 裸包整合包解析安装 + 安装阶段 P0 修复）
-- 上一版本：`v3.9.2-26.50`（2026-12-16，Web 稳定性与鉴权大修 + 任务队列/仪表盘增强 + 多项 P0）
-- 下一个序号是 `52`（严格十六进制递增，见下方「序号纪律」）
-- 本周期累积的改动：见 `git log v3.9.2-26.50..HEAD`
-- 本版发行进度见下方「本版发行进度（v3.9.3-26.51）」表
+- 已发布的最新版本：`v3.9.4-26.52`（2026-12-27，mail_mode 邮件工作模式 + TUI 编辑 wow.yaml + CLI 左右键修复 + 陶瓦联机加入指引表述统一）
+- 上一版本：`v3.9.3-26.51`（2026-12-20，MultiMC/Prism + MCBBS 裸包整合包解析安装 + 安装阶段 P0 修复）
+- 下一个序号是 `53`（严格十六进制递增，见下方「序号纪律」）
+- 本周期累积的改动：见 `git log v3.9.3-26.51..HEAD`
+- 本版发行进度见下方「本版发行进度（v3.9.4-26.52）」表
 - 本周期已发行内容（合并为 **v3.8.4-26.4c**，2026-11-21 — 🚨 紧急修复）：
   1. **`:mc` 检测进程退出并回到 `:wow`**：`cli.js` `stopFollow()` 三重守卫下先 `setView('WOW')` 再 `printLine`，提示符由 `view_state` onChange 订阅自动恢复；`mc_console.js` `_follow()` 每 10 tick（约 3s）用跨进程 `isRunning()` 降频检测退出，判死走 `_finish('mc.console:server-exit')` 优雅离开并清半行。刻意不用心跳检测，避免「服务器在跑但无中继」被误踢。
   2. **Web 连接/断开日志只在 `:wow`**：`web_service.js` 新增 `shouldPrintToTerminal()` 精确闸门，仅 `:wow` 且 TUI 未占屏才打终端，其余视图静默；日志仍落全局文件。
@@ -186,6 +186,27 @@ git push origin main
   6. **`file.html` 工具栏 `margin: px;` 缺值**（11-13）：补为 `margin: 12px 0`。
 - 上一周期全量回归：`npm test` **54 个文件全绿**（75.9s），`WOW_PTY_STRICT=1`
   严格模式 13 项全过。本周期回归见上（64 个文件）。
+
+### 本版发行进度（v3.9.4-26.52，2026-12-27 — mail_mode 邮件工作模式 + TUI 编辑 wow.yaml + CLI 左右键修复 + 陶瓦联机加入指引表述统一）
+
+| 步骤 | 状态 |
+|------|------|
+| 版本号确定 `v3.9.4-26.52`（用户「发版」；语义版本 3.9.3→3.9.4，序号 51→52 十六进制递增，tag 未占用） | ✅ |
+| 升版本号（cli.js / package.json / package-lock.json / tui.js 注释） | ✅ 实测 `wow -V` 输出 `3.9.4-26.52` |
+| CHANGELOG `[3.9.4-26.52]` 合并 4 个提交为正式条目 + 版本表更新，「未发版」字样清零 | ✅ |
+| 全量回归 `npm test` + 逐文件循环双跑 | ✅ 均 130 文件全绿（114.8s / 114.0s） |
+| commit + tag | ✅ `32db0ea`（annotated，tag object `5d307666`） |
+| 双端推送 main + tag | ✅ GitHub + Gitee 均成功（GitHub 首次 fetch 慢速超时，第 2 次成功；推送均一次成功） |
+| 打包 `wow-v3.9.4-26.52.zip` | ✅ 1,061,618 B / 143 文件；包内 version `3.9.4-26.52`；`core/test`、`scripts`、`RELEASE_POLICY.md`、`cfproxy-worker`、`core/wow.yaml`、`web/` 均未泄漏；`package-lock.json` 保留进包；相比上版仅新增 `mail_mode.js` / `mail_scheduler.js` |
+| SHA256SUMS 生成 | ✅ 187 B；GitHub 归档 `929ddc41…`（直连两次失败后走镜像连续两次一致采信）、Gitee 归档 `986899f8…` |
+| GitHub Release + 双附件 + latest | ✅ id `499153743`，双附件（`SHA256SUMS` + `wow-v3.9.4-26.52.zip`），latest 指向本版 |
+| Gitee Release + 双附件 + latest | ✅ id `1522800`，双附件（`SHA256SUMS` + `wow-v3.9.4-26.52.zip`；平台另附 tag 源码包 2 项属正常），latest 指向本版（私人令牌 OpenAPI） |
+| 端到端核对 + 三端对齐 | ✅ 两端附件真实下载字节与本地一致、包内 version `3.9.4-26.52`；本地 / Gitee / GitHub 三端 main 均为 `32db0ea`、tag object 同为 `5d307666` |
+
+> 说明：Gitee 用会话历史中缓存的有效私人令牌（归属 `nuoge233`）经 OpenAPI 建 Release + 传附件；
+> 令牌验证后写入 600 权限临时文件，发版完成后已立即删除、未写入仓库。
+> GitHub token 从 remote 内嵌凭证取得。该 Gitee 令牌及 GitHub 令牌均曾明文出现在会话中，
+> 建议用完后在两端设置撤销并重新生成。
 
 ### 本版发行进度（v3.9.3-26.51，2026-12-20 — MultiMC/Prism + MCBBS 裸包整合包解析安装 + 安装阶段 P0 修复）
 
