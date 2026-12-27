@@ -7,8 +7,10 @@
  * └─────────────────────────────────────────────────────────────────────────┘
  *
  * 陶瓦 (Terracotta) 是一个基于 EasyTier 的 Minecraft: Java Edition 联机工具，
- * 提供开箱即用的内网 / 局域网穿透能力，并内置了对 PCL / HMCL / BakaXL / FCL
- * 等启动器「加入陶瓦房间」的支持。
+ * 提供开箱即用的内网 / 局域网穿透能力。wow~ 作为房主端启动陶瓦开房并生成房间号；
+ * 好友需使用支持陶瓦房间协议的启动器（如 HMCL、FCL、PCL CE 等）输入房间号加入。
+ * 不同启动器对协议的实现可能略有差异；若加入失败或兼容性不佳，可前往陶瓦国内镜像
+ * 下载陶瓦原版工具后手动加入。
  *
  *   项目地址: https://github.com/burningtnt/Terracotta
  *   国内镜像: https://gitee.com/burningtnt/Terracotta/releases
@@ -45,7 +47,7 @@
  * 状态机 state 取值：
  *   waiting | host-scanning | host-starting | host-ok |
  *   guest-connecting | guest-starting | guest-ok | exception
- * 开房成功后 GET /state 返回 room.code —— 即好友在 PCL/HMCL/BakaXL/FCL 中
+ * 开房成功后 GET /state 返回 room.code —— 即好友在支持陶瓦房间协议的启动器中
  * 输入以加入联机的「房间号」。
  *
  * 注意：陶瓦通过扫描本机正在运行的 Minecraft 服务端来自动发现 server-port，
@@ -88,6 +90,12 @@ const TERRA_MIRROR_DEFAULT = 'https://gitee.com/burningtnt/Terracotta/releases';
 const TERRA_COPYRIGHT =
     'Powered by Terracotta | 陶瓦联机 — https://github.com/burningtnt/Terracotta (AGPLv3)';
 
+// 好友加入指引的统一表述：CLI / Web 面板 / 文档保持同一口径
+const TERRA_JOIN_GUIDE_LINES = Object.freeze([
+    'wow 作为房主端启动陶瓦开房并生成房间号；好友需使用支持陶瓦房间协议的启动器（如 HMCL、FCL、PCL CE 等）输入房间号加入。',
+    `不同启动器对协议的实现可能略有差异；若加入失败或兼容性不佳，可前往 ${TERRA_MIRROR_DEFAULT} 下载陶瓦原版工具后手动加入。`
+]);
+
 // 内存缓存的运行时状态
 let _state = null;
 
@@ -98,6 +106,23 @@ let _state = null;
  */
 function getCopyright() {
     return TERRA_COPYRIGHT;
+}
+
+/**
+ * 取得好友加入指引的统一文案（两行，供 CLI / 测试复用）
+ */
+function getJoinGuideLines() {
+    return TERRA_JOIN_GUIDE_LINES.slice();
+}
+
+/**
+ * 按统一口径打印好友加入指引
+ * @param {string} [indent='   '] 每行前缀缩进
+ */
+function printJoinGuide(indent = '   ') {
+    for (const line of TERRA_JOIN_GUIDE_LINES) {
+        console.log(`${indent}${line}`);
+    }
 }
 
 /**
@@ -1024,7 +1049,7 @@ async function hostRoom(opts = {}) {
         const roomCode = await waitHostOk(port, mcPort, 60000, beacon);
         writeState({ roomCode, running: true, mode: 'host' });
         console.log(`\n✅ 开房成功！房间号: ${roomCode}`);
-        console.log(`   把房间号发给好友，对方在 PCL / HMCL / BakaXL / FCL 中选择「加入陶瓦房间」并输入该房间号即可联机。`);
+        printJoinGuide();
         console.log(`   ${TERRA_COPYRIGHT}`);
         // V3.5.16：联机网络开启后，提示可用虚拟局域网 IP 访问 Web 面板。
         // 只有在 Web 面板也在跑时才提示，否则对用户是噪音。
@@ -1100,7 +1125,8 @@ async function joinRoom(opts = {}) {
             console.log(`   检测到的陶瓦版本: ${metaVersion(meta)}`);
             console.log('\n   有两种方式继续加入：');
             console.log(`   1) 在 wow.yaml 中升级 lan.version 到支持房客的版本（当前 ${metaVersion(meta)}），再重试；`);
-            console.log(`   2) 直接在 PCL / HMCL / BakaXL / FCL 启动器中选择「加入陶瓦房间」，输入房间号 ${roomCode}。`);
+            console.log('   2) 改用支持陶瓦房间协议的启动器输入房间号加入：');
+            printJoinGuide('      ');
             console.log(`\n   📋 房间号: ${roomCode}    玩家名: ${player}`);
             console.log('   已保留房间号供你在启动器中使用。');
             await stopDaemon();
@@ -1113,7 +1139,8 @@ async function joinRoom(opts = {}) {
     if (isGuestingUnsupported(null, stateAfterCall)) {
         console.log('\n⚠️ 当前陶瓦二进制未响应「加入房间」指令（状态仍为 waiting）。');
         console.log(`   检测到的陶瓦版本: ${metaVersion(meta)}`);
-        console.log(`   请在 PCL / HMCL / BakaXL / FCL 启动器中选择「加入陶瓦房间」并输入房间号 ${roomCode}，`);
+        console.log('   请改用支持陶瓦房间协议的启动器输入房间号加入：');
+        printJoinGuide('      ');
         console.log('   或在 wow.yaml 中升级 lan.version 后重试。');
         console.log(`\n   📋 房间号: ${roomCode}    玩家名: ${player}`);
         await stopDaemon();
@@ -1234,6 +1261,8 @@ function sleep(ms) {
 
 module.exports = {
     getCopyright,
+    getJoinGuideLines,
+    printJoinGuide,
     detectTerraAssets,
     resolveDownloadUrl,
     ensureBinary,

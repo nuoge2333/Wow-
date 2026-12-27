@@ -1527,8 +1527,7 @@ async function terracottaHost(env) {
     printHeader('开房（陶瓦联机）');
     const Terracotta = require('./terracotta');
     console.log('\n   powered by Terracotta | 陶瓦联机 (AGPLv3)');
-    console.log('   基于 EasyTier 的内网穿透，好友无需公网 IP 即可加入你的 Minecraft 服务端。');
-    console.log('   加入端由 PCL / HMCL / BakaXL / FCL 等启动器内置支持。\n');
+    console.log('   基于 EasyTier 的内网穿透，好友无需公网 IP 即可加入你的 Minecraft 服务端。\n');
     console.log('提示：开房前请先启动 Minecraft 服务端（Q 页 1），陶瓦会自动扫描本机服务端端口。');
     try {
         await Terracotta.hostRoom({ promptPort: (msg) => ioAsk(env.io, env.rl, msg) });
@@ -1554,7 +1553,8 @@ async function terracottaStatus() {
         if (s.player) console.log(`玩家名:    ${s.player}`);
         console.log(`状态机:    ${s.state || '未知'}`);
         if (s.roomCode) {
-            console.log('\n把房间号发给好友，对方在 PCL / HMCL / BakaXL / FCL 中选择「加入陶瓦房间」并输入该房间号即可联机。');
+            console.log('');
+            Terracotta.printJoinGuide();
         }
     } catch (e) {
         console.error(`❌ 查询失败: ${e.message}`);

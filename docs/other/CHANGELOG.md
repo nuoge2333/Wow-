@@ -129,7 +129,7 @@
 
 ---
 
-## [未发版] — mail_mode 邮件工作模式 + TUI 编辑 wow.yaml 配置项 + CLI 左右键修复
+## [未发版] — mail_mode 邮件工作模式 + TUI 编辑 wow.yaml 配置项 + CLI 左右键修复 + 陶瓦联机加入指引表述统一
 
 > 以下为 `v3.9.3-26.51` 之后的改动，尚未发布新版本。
 
@@ -145,12 +145,18 @@
 
 - **CLI 左右键无法移动光标 / Linux 出现转义符**：Linux 内核行编辑不消费 ANSI 方向键，原先 `tui.askLine()` 用 `terminal: false` 的 readline 会把 `\x1B[D` / `\x1B[C` 当普通字符写进行缓冲（表现为「左右键出 `[D`、`^[[D`，光标不动」）。现改为真 TTY 下 `terminal: true` 并**先退出 TUI 的 raw 模式再创建** readline，由 Node readline 解码方向键且独占回显（无 `11`/`33` 双回显）；非 TTY 保持 `terminal: false`。另外在 `stdin_session.makeRl()` 对真 TTY + `TERM=dumb` 规范化为 `xterm`，恢复 Node 按键解码器对方向键的识别（Linux `su`/容器/最小化终端常见坑）。
 
+### 表述统一
+
+- **陶瓦联机「好友如何加入」口径统一**：CLI（`hostRoom` / `joinRoom` 降级 / `lan status` / TUI 状态页）、Web 联机页（`web/lan.html` 与 `themes/default/lan.html` 双副本）与文档（`docs/net/LAN_TERRACOTTA.md`、`docs/COMMANDS.md`）统一改为「wow 作为房主端启动陶瓦开房并生成房间号；好友需使用支持陶瓦房间协议的启动器（如 HMCL、FCL、PCL CE 等）输入房间号加入。不同启动器对协议的实现可能略有差异；若加入失败或兼容性不佳，可前往 https://gitee.com/burningtnt/Terracotta/releases 下载陶瓦原版工具后手动加入。」
+- `terracotta.js` 新增 `getJoinGuideLines()` / `printJoinGuide()` 作为 CLI 单一文案源，移除旧的 `PCL / HMCL / BakaXL / FCL` 启动器列举与重复输出；Web 联机页补充官方 releases 直链与 `.lan-hint a` 样式。
+
 ### 测试
 
 - 新增 `core/test/mail_mode.test.js`（36 项）：三态归一化与中文别名、旧配置兼容、双闸门、流式读取、调度器启停与幂等、全链路接线断言。
 - 新增 `core/test/tui_edit_wow_yaml.test.js`（17 项）：Y10 菜单注册与派发、schema 同源复用、各类型输入解析、真实落盘仅改目标键、secret 掩码与密文不回显、mail 调度器刷新、非法输入拒绝。
 - 新增 `core/test/cli_arrow_keys.test.js`（6 项）：静态接线断言 + 真 TTY（pty）端到端覆盖 REPL、`TERM=dumb` REPL 与 TUI 二级菜单问答，验证 `abc` + 左键 + `X` 得到 `abXc`、无转义符污染、无双回显。
-- 全量 `npm test`：129 个文件全绿。
+- 新增 `core/test/terracotta_join_guide.test.js`（9 项）：统一文案逐字校验、CLI 接线、Web 双副本一致与文档口径一致；更新 `terracotta_guest.test.js` 降级断言。
+- 全量 `npm test`：130 个文件全绿。
 
 ---
 

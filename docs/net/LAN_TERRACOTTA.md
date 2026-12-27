@@ -4,7 +4,7 @@ wow~ V3.3.0 起内置对接 **[陶瓦（Terracotta）](https://github.com/burnin
 
 > ✅ **3.7.0 范围**：同时支持 **房主端（「我要当房主」/ 开房）** 与 **房客端（「我要当房客」/ Join Room）**。
 > 在 `R`（网络）页选择「我要当房客」，输入房主提供的**房间号**与自己的**玩家名**，wow~ 会通过陶瓦的 `/state/guesting` 真正加入房间。
-> 房客侧无需本机运行 Minecraft 服务端；加入端也可继续由 **PCL / HMCL / BakaXL / FCL** 等启动器内置支持。
+> 房客侧无需本机运行 Minecraft 服务端；也可由好友使用支持陶瓦房间协议的启动器输入房间号加入。
 > 若陶瓦二进制版本过旧、没有 `/state/guesting` 路由，wow~ 会**运行时探测并降级**：给出升级 `lan.version` 或改用启动器加入的可执行提示，并回显房间号，不会崩溃。
 
 > 📌 **命令引导词**：文档中的 `wow` 是简写 —— Linux / macOS 请写 `./wow.sh`，Windows 请写 `wow.bat`。例如 `wow lan host` 在 Linux 下即 `./wow.sh lan host`。
@@ -26,7 +26,7 @@ wow~ V3.3.0 起内置对接 **[陶瓦（Terracotta）](https://github.com/burnin
 2. wow~ 启动陶瓦二进制（以 `--hmcl` 模式，二进制会把动态分配的本地 API 端口写入文件供 wow~ 读取）。
 3. wow~ 调用陶瓦 `GET /state/scanning`，陶瓦进入「监听局域网发现广播」状态，等待收到本机 Minecraft 服务端的局域网广播后建立穿透通道。
 4. 开房成功后，陶瓦返回**房间号（room code）**——这就是好友加入的凭证。
-5. 好友在启动器中选择「加入陶瓦房间」并输入该房间号即可联机。
+5. wow 作为房主端启动陶瓦开房并生成房间号；好友需使用支持陶瓦房间协议的启动器（如 HMCL、FCL、PCL CE 等）输入房间号加入。
 
 > 🔧 **V3.4.0 修正（重要）**：陶瓦**并不是**去扫描进程或端口来发现 MC 端口，而是监听 **Minecraft 局域网发现多播广播**——IPv4 `224.0.2.60:4445`、IPv6 `[FF75:230::60]:4445`，载荷为 `[MOTD]<描述>[/MOTD][AD]<端口>[/AD]`。问题在于：**Minecraft 专用服务端（`server.jar`）从不发送这种广播**（只有游戏*客户端*「对局域网开放存档」才会广播），所以旧版本里陶瓦永远拿不到端口、卡在 `host-scanning`，导致 `wow lan host` 超时。V3.4.0 起由 **wow 代发**该多播广播（见 `core/src/lan_beacon.js`，每 1500ms 向各本地地址 + `0.0.0.0` 发送一次，端口取自 `server-port`），陶瓦即可正常发现并完成开房。
 
@@ -71,12 +71,11 @@ R 页 · 网络与联机
 
 ## 三、好友如何加入
 
-好友**不需要** wow~，也不需要公网 IP。让对方在以下任一启动器中选择「加入陶瓦房间 / 加入房间」，输入你提供的房间号即可：
+wow 作为房主端启动陶瓦开房并生成房间号；好友需使用支持陶瓦房间协议的启动器（如 HMCL、FCL、PCL CE 等）输入房间号加入。
 
-- **PCL**（PCL2）
-- **HMCL**
-- **BakaXL**
-- **FCL**（Android）
+不同启动器对协议的实现可能略有差异；若加入失败或兼容性不佳，可前往 [https://gitee.com/burningtnt/Terracotta/releases](https://gitee.com/burningtnt/Terracotta/releases) 下载陶瓦原版工具后手动加入。
+
+> 好友侧**不需要**运行 wow~，也不需要公网 IP。
 
 ---
 
@@ -132,7 +131,7 @@ Powered by Terracotta | 陶瓦联机 — https://github.com/burningtnt/Terracott
 - **想固定房间号**：在 `lan.room_code` 填写，或在 `wow lan host -r <房间号>` 指定；若格式不被陶瓦接受，陶瓦会自动重新生成一个（不会报错）。
 - **关不掉房间**：`wow lan stop` 会先通过陶瓦 API 优雅退出，失败时回退为终止进程；也可直接结束陶瓦进程（运行时状态记录在 `core/.lan.json`）。
 - **平台支持**：自动下载支持 **Windows / macOS / Linux** 的 x64 与 arm64（Linux 为 musl 静态二进制，免 glibc 依赖）。
-- **Android 手机**：**不能**运行 wow~ 服务端（网络沙箱限制，详见 [Android 已知限制说明](../other/ANDROID_LIMITATIONS.md)）；但 Android 设备**可以作为联机客户端**——在 FCL 等启动器里「加入陶瓦房间」输入房间号即可（2026-10-17 实测通过，见下方实测记录）。
+- **Android 手机**：**不能**运行 wow~ 服务端（网络沙箱限制，详见 [Android 已知限制说明](../other/ANDROID_LIMITATIONS.md)）；但 Android 设备**可以作为联机客户端**——在 FCL 等支持陶瓦房间协议的启动器里输入房间号加入即可（2026-10-17 实测通过，见下方实测记录）。
 - 其它未覆盖的架构（如 32 位 Linux）请改用 `lan.binary_url` 手动提供可用二进制。
 
 ---

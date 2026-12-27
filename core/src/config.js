@@ -175,7 +175,7 @@ const DEFAULT_CONFIG = {
     // 陶瓦(Terracotta) 基于 EasyTier，为 Minecraft: Java Edition 提供内网/局域网穿透联机。
     // 项目: https://github.com/burningtnt/Terracotta  国内镜像: https://gitee.com/burningtnt/Terracotta/releases
     // 3.7.0 起同时支持「房主端（开房）」与「房客端（joinRoom 真加入房间）」；
-    // 若陶瓦二进制版本过旧不支持 /state/guesting，会自动降级并提示用 PCL/HMCL/BakaXL/FCL 启动器加入。
+    // 若陶瓦二进制版本过旧不支持 /state/guesting，会自动降级并提示用支持陶瓦房间协议的启动器加入。
     lan: {
         auto_room: false,          // 服务器启动时自动开房（非交互/后台场景推荐）
         room_code: '',             // 固定房间号（留空 = 由陶瓦自动生成）；好友在启动器输入此号即可加入

@@ -949,6 +949,9 @@ wow mail crash "测试崩溃消息"
 ## 十、联机 / 内网穿透 (3 个)
 
 > 基于陶瓦 (Terracotta) 的联机方案，详见 [联机 / 内网穿透](net/LAN_TERRACOTTA.md)。
+>
+> wow 作为房主端启动陶瓦开房并生成房间号；好友需使用支持陶瓦房间协议的启动器（如 HMCL、FCL、PCL CE 等）输入房间号加入。
+> 不同启动器对协议的实现可能略有差异；若加入失败或兼容性不佳，可前往 [https://gitee.com/burningtnt/Terracotta/releases](https://gitee.com/burningtnt/Terracotta/releases) 下载陶瓦原版工具后手动加入。
 
 ### `lan host`
 

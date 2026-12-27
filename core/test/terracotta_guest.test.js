@@ -92,7 +92,9 @@ check('二进制不支持 guesting 时降级：提示升级 lan.version + 启动
     const body = terraSrc.slice(i, terraSrc.indexOf('V3.5.16：开房成功后', i));
     assert.ok(/isGuestingUnsupported\(e, stateAfterCall\)/.test(body), '未做运行时不支持探测');
     assert.ok(/lan\.version/.test(body), '未提示升级 lan.version');
-    assert.ok(/PCL \/ HMCL \/ BakaXL \/ FCL/.test(body), '未给出启动器替代方案');
+    assert.ok(/支持陶瓦房间协议的启动器/.test(body), '未给出启动器替代方案');
+    assert.ok(/printJoinGuide\(/.test(body), '未调用统一加入指引');
+    assert.ok(/PCL CE/.test(terraSrc), '统一指引未给出 PCL CE 示例');
     assert.ok(/房间号: \$\{roomCode\}/.test(body), '未回显房间号');
     assert.ok(/await stopDaemon\(\)/.test(body), '降级时未收尾守护进程');
     assert.ok(/return null/.test(body), '降级未以 null 收尾（会崩）');

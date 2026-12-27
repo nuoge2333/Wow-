@@ -1714,8 +1714,7 @@ lanCmd
         try {
             const Terracotta = load('./terracotta');
             if (!Terracotta) { failed = true; return; }
-            const { roomCode } = await Terracotta.hostRoom({ roomCode: options.room });
-            console.log(`\n🎮 好友在 PCL / HMCL / BakaXL / FCL 中选择「加入陶瓦房间」并输入房间号 ${roomCode} 即可联机。`);
+            await Terracotta.hostRoom({ roomCode: options.room });
         } catch (e) {
             failed = true;
             console.error(`❌ 开房失败: ${e.message}`);
@@ -1759,7 +1758,8 @@ lanCmd
             console.log(`  房间号:    ${s.roomCode || '(生成中)'}`);
             console.log(`  状态机:    ${s.state || '未知'}`);
             if (s.roomCode) {
-                console.log(`\n  把房间号发给好友，对方在 PCL / HMCL / BakaXL / FCL 中选择「加入陶瓦房间」并输入该房间号即可联机。`);
+                console.log('');
+                Terracotta.printJoinGuide('  ');
             }
             console.log(`  ${Terracotta.getCopyright()}`);
         } catch (e) {

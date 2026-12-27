@@ -31,6 +31,7 @@
             border-radius: 6px; color: #eee; font-size: 14px;
         }
         .lan-hint { font-size: 13px; color: #667788; margin-top: 8px; line-height: 1.6; }
+        .lan-hint a { color: #6fb3ff; }
         .lan-actions { margin: 18px 0; display: flex; gap: 12px; flex-wrap: wrap; }
         .lan-meta { font-size: 13px; color: #8899aa; margin-top: 6px; }
         .lan-meta b { color: #cdd9e5; }
@@ -70,8 +71,10 @@
                 </div>
                 <div class="lan-meta" id="roomMeta"></div>
                 <div class="lan-hint">
-                    好友无需公网 IP。让对方在 <b>PCL / HMCL / BakaXL / FCL</b> 启动器中选择「加入陶瓦房间」，
-                    输入上面的房间号即可加入你的 Minecraft 服务端。
+                    wow 作为房主端启动陶瓦开房并生成房间号；好友需使用支持陶瓦房间协议的启动器（如 HMCL、FCL、PCL CE 等）输入房间号加入。<br>
+                    不同启动器对协议的实现可能略有差异；若加入失败或兼容性不佳，可前往
+                    <a href="https://gitee.com/burningtnt/Terracotta/releases" target="_blank" rel="noopener">https://gitee.com/burningtnt/Terracotta/releases</a>
+                    下载陶瓦原版工具后手动加入。
                 </div>
             </div>
         </div>
@@ -178,7 +181,7 @@
                     if (r.success) {
                         $('roomCode').textContent = r.roomCode;
                         setStatus(true, '🟢 房间运行中');
-                        showMsg('开房成功！把房间号发给好友即可联机。');
+                        showMsg('开房成功！房间号已生成，按上方指引发给好友加入。');
                         refresh();
                     } else {
                         showMsg('开房失败: ' + (r.error || '未知错误'), true);
